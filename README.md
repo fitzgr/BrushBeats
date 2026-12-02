@@ -179,3 +179,9 @@ BrushBeats relies on GA4 client-side tracking and can use GA-native report shari
 2. Ensure users grant analytics consent in-app.
 3. In GA4 (or Looker Studio connected to GA4), build reports for page loads (`page_view`), geography (`country`), and brushing completions (`brushing_completed`).
 4. Use GA/Looker Studio scheduling to email those reports daily at your preferred time.
+
+## License and community contributions
+
+Brush Beats project-owned software is source-available under [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). This is not an OSI-approved open-source license. Personal noncommercial use, forks, modifications and self-hosting are welcome within the license terms. Commercial use outside those terms requires separate written permission from the project owner. The license includes permitted uses by certain institutions; consult the actual license for details.
+
+The official hosted service is available at https://brushbeats.ca. Access to that service is separate from the source-code license. Third-party dependencies, assets and content retain their own terms. See [NOTICE](NOTICE), [CONTRIBUTING.md](CONTRIBUTING.md), [CLA.md](CLA.md), and [TRADEMARK.md](TRADEMARK.md). For commercial licensing, contact the project owner privately through https://github.com/fitzgr.
