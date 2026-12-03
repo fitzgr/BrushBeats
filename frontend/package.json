@@ -7,6 +7,7 @@
     "dev": "node scripts/inject-version.js && node scripts/export-roadmap.js && vite",
     "build": "node scripts/inject-version.js && node scripts/export-roadmap.js && vite build",
     "lint": "eslint .",
+    "test": "node --test src/lib/analytics.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
