@@ -2559,12 +2559,16 @@ function App() {
           >
             {t("app.workflow.music")}
           </button>
+          <button type="button" className="workflow-tab workflow-tab-coming-next" disabled>
+            3. {t("app.workflow.floss", { defaultValue: "Flossing" })}
+            <span className="workflow-coming-next-label">{t("app.workflow.comingNext", { defaultValue: "Coming next" })}</span>
+          </button>
           <button
             type="button"
             className={`workflow-tab${workflowStep === "brush" ? " active" : ""}`}
             onClick={() => setWorkflowStep("brush")}
           >
-            {t("app.workflow.brush")}
+            4. {t("app.workflow.brush").replace(/^\s*\d+\s*[.)-]?\s*/, "")}
           </button>
       </nav>
 
