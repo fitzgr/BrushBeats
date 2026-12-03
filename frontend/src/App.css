@@ -464,7 +464,7 @@
 
 .workflow-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.55rem;
   margin: 0 0 1rem;
 }
@@ -6796,4 +6796,21 @@ select {
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
+}
+
+
+/* Upcoming workflow step is informational, never navigable. */
+.workflow-tab.workflow-tab-coming-next:disabled {
+  cursor: default;
+  opacity: 1;
+  background: #f5f2ec;
+  color: #645b51;
+  border-style: dashed;
+  overflow-wrap: anywhere;
+}
+.workflow-coming-next-label {
+  display: block;
+  font-size: 0.72em;
+  font-weight: 500;
+  margin-top: 0.15rem;
 }
