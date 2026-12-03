@@ -1,5 +1,18 @@
 [
   {
+    "id": "commit-932731ff7ec562db7981b9328db3ee22675bd418",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "932731ff7ec562db7981b9328db3ee22675bd418",
+    "shortSha": "932731f",
+    "timestamp": "2026-12-03T16:47:10-05:00",
+    "date": "2026-12-03",
+    "author": "Grant Fitz",
+    "subject": "feat(analytics): route GA4 events by hostname",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-c33aba5df43cc54106721f750789b13d59395a00",
     "kind": "commit",
     "source": "git-history",
