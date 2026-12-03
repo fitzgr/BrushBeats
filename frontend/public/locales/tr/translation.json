@@ -21,6 +21,7 @@
       "leftHand": "Sol El",
       "rightHand": "Sağ El",
       "resetTimer": "Zamanlayıcıyı Sıfırla",
+      "stopMusic": "Müziği Durdur",
       "privacyPolicy": "Gizlilik Politikası",
       "versionHistory": "Surum Gecmisi",
       "householdSetup": "Hane Kurulumu",
@@ -47,7 +48,7 @@
     "eyebrow": "BrushBeats",
     "title": {
       "mobile": "Her Yerde Fırçala. Ritmi Koru.",
-      "desktop": "İki dakikalık fırçalama. Doğru tempo. Daha iyi his."
+      "desktop": "Mükemmel fırçalama temposu. Daha iyi his."
     },
     "subtitle": {
       "withBpm": "{{label}}: hedef {{bpm}} BPM, her diş yüzeyi için {{secondsPerTooth}} sn, {{transitionSeconds}} sn geçiş, {{ageText}}.",
@@ -71,28 +72,6 @@
       "teeth": "1. Dişler",
       "music": "2. Müzik",
       "brush": "3. Fırçala"
-    },
-    "routine": {
-      "ariaLabel": "Ağız bakımı yol haritası",
-      "title": "Tam diş bakımı",
-      "intro": "Bu, hanenizin tam dis ritmi yol arkadasidir: fircalama, dis ipi ve agiz dusu. Her kullanicinin rutini muzige senkronize olur ve ritim kendi ihtiyacina gore uyarlanir. Zamanla herkes dogal, dengeli ve tutarli aliskanliklar gelistirir; boylece her dis, her aralik ve her durulama esit ozen gorur.",
-      "expand": "Yol haritasını genişlet",
-      "collapse": "Yol haritasını daralt",
-      "available": "Şimdi kullanılabilir",
-      "comingSoon": "Yakında",
-      "bestPractice": "En iyi uygulamalar",
-      "brushing": {
-        "title": "Fırçalama",
-        "description": "Tempoya uyarlanmış fırçalama, müzik ve el konumu rehberi."
-      },
-      "flossing": {
-        "title": "Diş İpi",
-        "description": "Gunde bir kez dis ipi kullanin; her disi C seklinde sarin, dis eti cizgisinin altina nazikce inin ve her aralikta temiz ip bolumu kullanin."
-      },
-      "waterPicking": {
-        "title": "Ağız Duşu",
-        "description": "Ilik suyu dusuk-orta basincla kullanin, ucunu dis eti cizgisine 90 derece tutun ve dis aralarinda 1-2 saniye duraklayin."
-      }
     },
     "languageFallbackNotice": "Bu dil henüz mevcut değil. İngilizce gösteriliyor.",
     "migration": {
@@ -153,21 +132,12 @@
       "caregiverSummarySubtitle": "Nelerin acildigini, neyin yakin oldugunu ve siradaki odagi hizlica gosterir.",
       "filters": {
         "timeRange": "Zaman araligi",
-        "activityType": "Etkinlik",
         "options": {
           "7d": "Son 7 gun",
           "30d": "Son 30 gun",
           "all": "Tum zamanlar",
-          "allActivities": "Tum etkinlikler",
-          "brushing": "Fircalama",
-          "flossing": "Dis ipi",
-          "waterPicking": "Agiz dusu"
+          "brushing": "Fircalama"
         }
-      },
-      "quickActionsTitle": "Hizli rutin kaydi",
-      "quickActions": {
-        "flossing": "Dis ipi kaydet",
-        "waterPicking": "Agiz dusu kaydet"
       },
       "stats": {
         "totalSessions": "Izlenen oturumlar",
@@ -184,9 +154,7 @@
       "nudgesTitle": "Bakici yonlendirmeleri",
       "pointsBreakdown": {
         "brushing": "Fircalama +{{points}}",
-        "support": "Dis ipi/agiz dusu +{{points}}",
         "milestones": "Dis kilometre taslari +{{points}}",
-        "variety": "Rutin cesitliligi +{{points}}",
         "achievements": "Rozet bonuslari +{{points}}"
       },
       "caregiverCards": {
@@ -195,36 +163,24 @@
         "nextRewardRoutineMix": "{{title}} icin {{target}} rutinden {{remaining}} rutin tipi daha gerekli.",
         "nextRewardDevelopment": "{{title}} sonraki dis asamasi gecisinde acilacak.",
         "noPendingReward": "Mevcut odul yollarinin tamami acildi.",
-        "routineMixTitle": "Rutin karisimi: {{current}}/{{total}}",
-        "routineMixPending": "Hala eksik: {{items}}.",
-        "routineMixComplete": "Tum rutin tipleri izleniyor.",
         "badgeMixTitle": "Rozet katmanlari",
         "badgeMixValue": "Bronz {{bronze}} · Gumus {{silver}} · Altin {{gold}}"
       },
       "goalCards": {
         "weeklyBrushingTitle": "Haftalik fircalama hedefi",
         "weeklyBrushingProgress": "Bu hafta {{target}} hedefinin {{current}} kadari tamamlandi. {{remaining}} kaldi.",
-        "weeklyBrushingComplete": "Haftalik fircalama hedefi {{current}} / {{target}} ile tamamlandi.",
-        "weeklySupportTitle": "Haftalik destek-rutini hedefi",
-        "weeklySupportProgress": "Bu hafta {{target}} destek rutininin {{current}} kadari tamamlandi. {{remaining}} kaldi.",
-        "weeklySupportComplete": "Haftalik destek-rutini hedefi {{current}} / {{target}} ile tamamlandi."
+        "weeklyBrushingComplete": "Haftalik fircalama hedefi {{current}} / {{target}} ile tamamlandi."
       },
       "nudgeTitles": {
-        "goalsComplete": "Hedefler tamam",
         "weeklyBrushing": "Siradaki fircalama",
-        "weeklySupport": "Siradaki destek rutini",
         "restartMomentum": "Momentumu yeniden baslat",
         "stageTransition": "Gelisim odagi",
-        "routineVariety": "Rutin cesitliligi",
         "nextAchievement": "Rozet yakinda"
       },
       "nudges": {
-        "goalsComplete": "Bu hafta hedefte. Simdi odak tutarlilik ve rozet cesitliligi olabilir.",
         "weeklyBrushing": "Bu hafta {{target}} hedefine yetismek icin {{remaining}} fircalama daha planlayin.",
-        "weeklySupport": "Bu hafta {{target}} hedefine ulasmak icin {{remaining}} dis ipi veya agiz dusu rutini daha ekleyin.",
         "restartMomentum": "Son iki gunde fircalama yok. Bugun kisa bir rutin momentumu yeniden baslatir.",
         "stageTransition": "Gulumseme {{previousStage}} evresinden {{newStage}} evresine gecti. Bu degisimi anlatmak ve rutini sabit tutmak icin iyi bir zaman.",
-        "routineVariety": "Bu hafta destek rutinleri eksik. Kapsami genisletmek icin dis ipi veya agiz dusu ekleyin.",
         "nextAchievement": "{{badge}}, {{target}} hedefine sadece {{remaining}} uzakta."
       },
       "momentum": {
@@ -234,9 +190,7 @@
         "strong": "Momentum guclu. Profil artik daha yuksek seri ve hacim odullerine hazir."
       },
       "activityTypes": {
-        "brushing": "Fircalama oturumu",
-        "flossing": "Dis ipi oturumu",
-        "water-picking": "Agiz dusu oturumu"
+        "brushing": "Fircalama oturumu"
       },
       "recentSessionsTitle": "Son oturumlar",
       "recentSessionsSummary": "Bu gorunumde {{count}} oturum var.",
@@ -340,18 +294,15 @@
         "levelStepPoints": "Seviye adim puani",
         "levelGrowthPoints": "Seviye basi artis",
         "brushingSessionPoints": "Fircalama puani",
-        "supportRoutinePoints": "Dis ipi / agiz dusu puani",
         "toothMilestonePoints": "Dis kilometre tasi puani",
-        "routineVarietyPoints": "Rutin cesitliligi bonusu",
         "weeklyBrushingSessions": "Haftalik fircalama hedefi",
-        "weeklySupportRoutines": "Haftalik destek-rutini hedefi",
         "memberName": "Uye adi",
         "topTeeth": "Ust disler",
         "bottomTeeth": "Alt disler",
         "language": "Tercih edilen dil",
         "brushingHand": "Fircalama eli",
         "brushType": "Firca tipi",
-        "duration": "Rutin suresi",
+        "duration": "Rutin suresi (saniye)",
         "keyword": "Muzik anahtar sozcugu"
       }
     },
@@ -452,7 +403,25 @@
       "plus": "Yaklaşık yaş: {{min}}+ {{unit}}"
     },
     "resultsTitle": "Tempo Laboratuvarı",
-    "resultsTitleMobile": "Hızlı Tempo"
+    "resultsTitleMobile": "Hızlı Tempo",
+    "routineReminder": {
+      "title": "Rutin sonrası hatırlatıcılar",
+      "number": "Hatırlatıcı {{number}}",
+      "enabled": "Fırçalamadan sonra göster",
+      "message": "Hatırlatıcı mesajı",
+      "frequency": "Ne zaman gösterilsin",
+      "always": "Her zaman",
+      "morning": "Yalnızca sabahları",
+      "evening": "Yalnızca akşamları",
+      "morningEnd": "Sabah bitiş saati",
+      "cutoff": "Akşam başlangıç saati",
+      "remove": "Hatırlatıcıyı kaldır",
+      "add": "Hatırlatıcı ekle",
+      "note": "Fırçalamayı bitirdiğinizde en fazla beş hatırlatıcı birlikte görünür. Bunlar zamanlanmış bildirimler değildir.",
+      "storageOff": "Oturum depolaması kapalı. Hatırlatıcılar sayfayı yenileyene veya kapatana kadar kalır.",
+      "edit": "Hatırlatıcıları düzenle",
+      "setup": "Hatırlatıcı ayarla"
+    }
   },
   "music": {
     "resultsTitle": "Şarkı Keşfi",
@@ -504,6 +473,15 @@
     "selectedSong": "Seçilen: {{artist}} tarafından {{title}}",
     "upNext": "Sıradaki: {{artist}} tarafından {{title}}",
     "handPreference": "Fırçalama eli",
+    "rotatingStartToggle": {
+      "label": "Baslangic onizlemesi",
+      "option": "Her oturumda baslangic konumunu dondur",
+      "hint": "5 saniyelik geri sayimda bir sonraki baslangic bolgesi yanip soner. Baslangic sirasi su sekilde doner: ust sol ic/dis, ust sag ic/dis, alt sol ic/dis ve alt sag ic/dis.",
+      "statusSaved": "Kaydedildi",
+      "statusSaving": "Kaydediliyor...",
+      "statusStorageOff": "Depolama kapali",
+      "statusError": "Kaydetme hatasi"
+    },
     "duration": "Fırçalama süresi",
     "durationHint": "Varsayılan 2:00'dır. Bu fırçalayan daha fazla veya daha az süreye ihtiyaç duyuyorsa başlamadan önce değiştirin.",
     "start": "Fırçalamayı Başlat ({{duration}})",
@@ -528,6 +506,10 @@
       "introMobile": "İşaretçiyi diş diş takip edin. Geçiş aralıkları aynı {{minutes}} dakikalık oturuma dahildir.",
       "introDesktop": "Tüm diş yüzeylerini seçilen {{minutes}} dakikalık fırçalama süresi boyunca eşit şekilde fırçalayın. Kılları diş eti çizgisine doğru 45 derecelik açıyla tutun ve diş etlerinden uzağa doğru nazik hareketlerle temizleyin; önerilen fırçalama süresini uzatmadan her bölgenin kapsandığından emin olun.",
       "countdownCallout": "Fırçayı konumlandırın. Fırçalama {{seconds}} sn içinde başlıyor.",
+      "countdownPathStep": "Yol {{step}}/{{total}}",
+      "startOutsideTooth": "Dis baslangic",
+      "startFrontTooth": "Yanak tarafi (dis)",
+      "startInsideTooth": "Dil tarafi (ic)",
       "handOrientation": "El Yönelimi",
       "leftView": "Sol el görünümü",
       "rightView": "Sağ el görünümü",
@@ -635,12 +617,12 @@
     }
   },
   "privacy": {
-    "analyticsMessage": "Anonim kullanım analitiklerini paylaşarak BrushBeats'i geliştirmemize yardım edin. Yazılan metinleri veya kişisel verileri asla göndermeyiz.",
+    "analyticsMessage": "Fırçalama başladığında geniş diş sayısı aralıkları dahil anonim kullanım istatistiklerini paylaşarak BrushBeats'i geliştirmemize yardımcı olun. Ad, yaş veya tam diş sayısı gönderilmez.",
     "storageMessage": "BrushBeats, aynı fırçalama düzenini bir sonraki ziyaretinizde hızlıca tekrarlayabilmeniz için son oturumunuzu bu tarayıcının yerel veritabanında saklayabilir.",
     "modalTitle": "Gizlilik Politikası",
-    "modalBody1": "BrushBeats, yalnızca izin verdiğinizde Google Analytics 4 kullanır. BPM hesaplamaları, şarkı seçimleri, fırçalama başlangıçları, sıfırlamalar, tamamlanmalar ve otomatik sıraya alma geçişleri gibi anonim kullanım olaylarını toplarız.",
+    "modalBody1": "BrushBeats, Google Analytics 4'ü yalnızca onay verdiğinizde kullanır. Uygulamayı geliştirmek için şarkı seçimi, fırçalama başlangıcı ve bitişi, kayıt adımları ve geniş diş sayısı aralıkları gibi kullanım olayları toplarız. Bu aralıklardan yaş tahmini yapmayız.",
     "modalBody2": "Depolamaya izin verdiğinizde son fırçalama oturumunuzu bu tarayıcının yerel veritabanında saklayabiliriz. Bu, bir sonraki ziyaretinizde aynı şarkıyı, diş sayılarını, filtreleri, fırçalama elini ve süreyi hızlıca geri yüklemenizi sağlar.",
-    "modalBody3": "Yazılan form metinlerini, e-posta adreslerini, isimleri, şifreleri veya ödeme bilgilerini göndermeyiz. Reklamla ilgili depolama, sizin izin verdiğiniz temel analitik için zorunlu olmadıkça kapalıdır.",
+    "modalBody3": "Google Analytics'e form metinleri, e-posta adresleri, adlar, şifreler, hane kimlikleri, tam diş sayıları, tahmin edilen yaşlar veya ödeme bilgileri göndermeyiz. Reklamla ilgili depolama devre dışıdır.",
     "modalBody4": "Analitik tercihiniz bu cihazda saklanır ve alt bilgideki Analitik kontrollerinden istediğiniz zaman değiştirilebilir.",
     "storageModalTitle": "Depolama Bildirimi",
     "storageModalBody1": "Depolamaya izin verdiğinizde BrushBeats, kurulumunuzun sonraki bir ziyarette geri yüklenebilmesi için verileri sadece tarayıcınızda yerel bir veritabanı ve sınırlı uyumluluk depolaması ile saklar.",

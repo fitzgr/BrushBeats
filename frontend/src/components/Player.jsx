@@ -1,36 +1,12 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
-const YOUTUBE_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
-
-function normalizeVideoId(value) {
-  const candidate = String(value || "").trim();
-  return YOUTUBE_VIDEO_ID_REGEX.test(candidate) ? candidate : null;
-}
-
-function parseVideoId(playerData) {
-  if (playerData?.videoId) {
-    return normalizeVideoId(playerData.videoId);
-  }
-
-  if (!playerData?.embedUrl) {
-    return null;
-  }
-
-  try {
-    const url = new URL(playerData.embedUrl);
-    return normalizeVideoId(url.pathname.split("/").pop());
-  } catch {
-    return null;
-  }
-}
+import { parsePlayerVideoId } from "../lib/playerVideoId";
 
 function Player({
   selectedSong,
   playerData,
   loading,
   brushingPhase,
-  preferredVolumePercent = 100,
   isMobile,
   compactMobileFrame = false,
   showRestoredSessionBadge = false,
@@ -44,14 +20,16 @@ function Player({
   const { t } = useTranslation();
   const hostRef = useRef(null);
   const playerRef = useRef(null);
+  const brushingPhaseRef = useRef(brushingPhase);
+  brushingPhaseRef.current = brushingPhase;
   const tickTimerRef = useRef(null);
-  const preferredVolumeRef = useRef(Math.max(0, Math.min(100, Math.round(Number(preferredVolumePercent) || 100))));
+  const pendingCommandRef = useRef(null);
   const onPlaybackTickRef = useRef(onPlaybackTick);
   const onPlaybackDurationChangeRef = useRef(onPlaybackDurationChange);
   const onSongEndedRef = useRef(onSongEnded);
   const [apiReady, setApiReady] = useState(Boolean(window.YT?.Player));
   const [playerError, setPlayerError] = useState("");
-  const videoId = useMemo(() => parseVideoId(playerData), [playerData]);
+  const videoId = useMemo(() => parsePlayerVideoId(playerData), [playerData]);
 
   useEffect(() => {
     onPlaybackTickRef.current = onPlaybackTick;
@@ -65,37 +43,78 @@ function Player({
     onPlaybackDurationChangeRef.current = onPlaybackDurationChange;
   }, [onPlaybackDurationChange]);
 
-  const stopTickTimer = useEffectEvent(() => {
+  const stopTickTimer = useCallback(() => {
     if (tickTimerRef.current) {
       window.clearInterval(tickTimerRef.current);
       tickTimerRef.current = null;
     }
-  });
+  }, []);
 
-  const startTickTimer = useEffectEvent(() => {
-    stopTickTimer();
+  const startTickTimer = useCallback(() => {
+    if (tickTimerRef.current) {
+      window.clearInterval(tickTimerRef.current);
+      tickTimerRef.current = null;
+    }
     tickTimerRef.current = window.setInterval(() => {
       const seconds = playerRef.current?.getCurrentTime?.() ?? 0;
       onPlaybackTickRef.current?.(seconds);
     }, 250);
-  });
+  }, []);
 
-  const applyPreferredVolume = useEffectEvent(() => {
-    const player = playerRef.current;
-    if (!player) {
+  const destroyPlayer = useCallback(() => {
+    if (!playerRef.current) {
       return;
     }
 
-    const nextVolume = Math.max(0, Math.min(100, Math.round(Number(preferredVolumeRef.current) || 100)));
-    if (nextVolume <= 0) {
-      player.setVolume?.(0);
-      player.mute?.();
-      return;
+    try {
+      playerRef.current.destroy();
+    } catch (error) {
+      // Some mobile browsers can throw if the iframe node was already detached.
+      console.warn("Failed to destroy YouTube player safely", error);
+    } finally {
+      playerRef.current = null;
+    }
+  }, []);
+
+  const applyPlayerCommand = useCallback((command) => {
+    if (!command || !playerRef.current) {
+      return false;
     }
 
-    player.unMute?.();
-    player.setVolume?.(nextVolume);
-  });
+    if (command.type === "play") {
+      playerRef.current.playVideo?.();
+      return true;
+    }
+
+    if (command.type === "pause") {
+      playerRef.current.pauseVideo?.();
+      stopTickTimer();
+      onPlaybackTickRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
+      return true;
+    }
+
+    if (command.type === "restart") {
+      stopTickTimer();
+      playerRef.current.seekTo?.(0, true);
+      playerRef.current.playVideo?.();
+      onPlaybackTickRef.current?.(0);
+      return true;
+    }
+
+    if (command.type === "reset") {
+      if (videoId && playerRef.current.cueVideoById) {
+        playerRef.current.cueVideoById(videoId, 0);
+      } else {
+        playerRef.current.pauseVideo?.();
+        playerRef.current.seekTo?.(0, true);
+      }
+      stopTickTimer();
+      onPlaybackTickRef.current?.(0);
+      return true;
+    }
+
+    return false;
+  }, [stopTickTimer, videoId]);
 
   useEffect(() => {
     if (window.YT?.Player) {
@@ -124,20 +143,12 @@ function Player({
   }, []);
 
   useEffect(() => {
-    if (!apiReady || !videoId || !hostRef.current) {
+    if (!apiReady || !hostRef.current || playerRef.current || !videoId) {
       return;
     }
 
-    setPlayerError("");
-
-    hostRef.current.replaceChildren();
-
-    if (playerRef.current) {
-      playerRef.current.destroy();
-      playerRef.current = null;
-    }
-
-    playerRef.current = new window.YT.Player(hostRef.current, {
+    try {
+      playerRef.current = new window.YT.Player(hostRef.current, {
       width: "100%",
       height: "100%",
       host: "https://www.youtube-nocookie.com",
@@ -154,9 +165,13 @@ function Player({
       },
       events: {
         onReady: () => {
-          applyPreferredVolume();
           onPlaybackDurationChangeRef.current?.(playerRef.current?.getDuration?.() ?? 0);
           onPlaybackTickRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
+          if (pendingCommandRef.current) {
+            const pending = pendingCommandRef.current;
+            pendingCommandRef.current = null;
+            applyPlayerCommand(pending);
+          }
         },
         onError: (event) => {
           stopTickTimer();
@@ -165,7 +180,6 @@ function Player({
         },
         onStateChange: (event) => {
           if (event.data === window.YT?.PlayerState?.PLAYING) {
-            applyPreferredVolume();
             startTickTimer();
           }
 
@@ -175,26 +189,46 @@ function Player({
 
           if (event.data === window.YT?.PlayerState?.ENDED) {
             stopTickTimer();
-            onSongEndedRef.current?.();
+            const shouldReplay = onSongEndedRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
+            // Repeat the same video only while the guide still needs playback.
+            if (shouldReplay !== false && ["running", "countdown", "awaitingPlayback"].includes(brushingPhaseRef.current)) {
+              playerRef.current?.seekTo?.(0, true);
+              playerRef.current?.playVideo?.();
+              onPlaybackTickRef.current?.(0);
+            }
           }
         }
       }
-    });
+      });
+    } catch (error) {
+      // The external IFrame API may reject a video or fail during initialization.
+      // Keep the app usable and let the user choose another song.
+      console.warn("YouTube player could not start", error);
+      playerRef.current = null;
+      setPlayerError(t("player.noEmbed", { title: selectedSong?.title || "" }));
+    }
 
     return () => {
       stopTickTimer();
-      if (playerRef.current) {
-        playerRef.current.destroy();
-        playerRef.current = null;
-      }
+      destroyPlayer();
     };
-  }, [apiReady, videoId]);
+  }, [apiReady, applyPlayerCommand, destroyPlayer, selectedSong?.title, startTickTimer, stopTickTimer, t, videoId]);
 
   useEffect(() => {
-    const nextVolume = Math.max(0, Math.min(100, Math.round(Number(preferredVolumePercent) || 100)));
-    preferredVolumeRef.current = nextVolume;
-    applyPreferredVolume();
-  }, [applyPreferredVolume, preferredVolumePercent]);
+    if (!playerRef.current || !videoId) {
+      return;
+    }
+
+    setPlayerError("");
+    stopTickTimer();
+    try {
+      playerRef.current.cueVideoById?.(videoId, 0);
+      onPlaybackTickRef.current?.(0);
+    } catch (error) {
+      console.warn("Could not cue YouTube video", error);
+      setPlayerError(t("player.noEmbed", { title: selectedSong?.title || "" }));
+    }
+  }, [videoId, stopTickTimer, selectedSong?.title, t]);
 
   useEffect(() => {
     if (!autoplayToken || !playerRef.current) {
@@ -205,41 +239,16 @@ function Player({
   }, [autoplayToken]);
 
   useEffect(() => {
-    if (!playbackCommand?.nonce || !playerRef.current) {
+    if (!playbackCommand?.nonce) {
       return;
     }
 
-    if (playbackCommand.type === "play") {
-      playerRef.current.playVideo?.();
-      return;
-    }
+    pendingCommandRef.current = playbackCommand;
 
-    if (playbackCommand.type === "pause") {
-      playerRef.current.pauseVideo?.();
-      stopTickTimer();
-      onPlaybackTickRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
-      return;
+    if (applyPlayerCommand(playbackCommand)) {
+      pendingCommandRef.current = null;
     }
-
-    if (playbackCommand.type === "restart") {
-      stopTickTimer();
-      playerRef.current.seekTo?.(0, true);
-      playerRef.current.playVideo?.();
-      onPlaybackTickRef.current?.(0);
-      return;
-    }
-
-    if (playbackCommand.type === "reset") {
-      if (videoId && playerRef.current.cueVideoById) {
-        playerRef.current.cueVideoById(videoId, 0);
-      } else {
-        playerRef.current.pauseVideo?.();
-        playerRef.current.seekTo?.(0, true);
-      }
-      stopTickTimer();
-      onPlaybackTickRef.current?.(0);
-    }
-  }, [playbackCommand, stopTickTimer, videoId]);
+  }, [applyPlayerCommand, playbackCommand]);
 
   const playerClassName = `card player${compactMobileFrame ? " compact-mobile-frame" : ""}`;
   const frameMinHeight = isMobile ? "0px" : "200px";
@@ -253,7 +262,7 @@ function Player({
 
       {!loading && !selectedSong && <p>{t("player.selectSong")}</p>}
 
-      {!loading && selectedSong && !playerData?.embedUrl && (
+      {!loading && selectedSong && !videoId && (
         <p>{t("player.noEmbed", { title: selectedSong.title })}</p>
       )}
 
@@ -279,7 +288,6 @@ function Player({
           </details>
           <div className="player-frame-shell" style={{ minHeight: frameMinHeight }}>
             <div
-              key={videoId || "player-host"}
               ref={hostRef}
               className="player-frame"
               aria-label={t("player.frameAria", { title: selectedSong.title, artist: selectedSong.artist })}

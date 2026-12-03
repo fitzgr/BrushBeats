@@ -9,6 +9,8 @@ import {
   syncLegacyStorageConsent
 } from "../db/legacyStorageMirror";
 
+import { normalizeFlossEdgeSeconds } from "./brushingTimeline";
+
 const STORAGE_CONSENT_KEY = "brushbeats_storage_consent";
 const STORAGE_BANNER_DISMISSED_KEY = "brushbeats_storage_banner_dismissed";
 const LAST_SESSION_KEY = "brushbeats_last_session_v1";
@@ -30,6 +32,7 @@ const CONSENT_STATUS = {
   denied: "denied",
   unknown: "unknown"
 };
+const HYGIENIST_FOCUS_MODES = ["none", "front", "back", "both"];
 
 function canUseStorage() {
   try {
@@ -130,6 +133,27 @@ function clampInteger(value, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(numericValue)));
 }
 
+function normalizeHygienistFocusModes(rawModes, values) {
+  const safeTop = clampInteger(values?.top, 0, 16, 16);
+  const safeBottom = clampInteger(values?.bottom, 0, 16, 16);
+  const source = rawModes && typeof rawModes === "object" ? rawModes : {};
+  const normalized = {};
+
+  for (let index = 0; index < safeTop; index += 1) {
+    const key = `top-${index}`;
+    const mode = source[key];
+    normalized[key] = HYGIENIST_FOCUS_MODES.includes(mode) ? mode : "none";
+  }
+
+  for (let index = 0; index < safeBottom; index += 1) {
+    const key = `bottom-${index}`;
+    const mode = source[key];
+    normalized[key] = HYGIENIST_FOCUS_MODES.includes(mode) ? mode : "none";
+  }
+
+  return normalized;
+}
+
 function normalizeAgeEstimate(ageEstimate) {
   if (!ageEstimate || typeof ageEstimate !== "object") {
     return null;
@@ -204,7 +228,16 @@ function normalizeLastSession(parsed) {
     keyword: typeof parsed.keyword === "string" ? parsed.keyword : "",
     brushingHand: parsed.brushingHand === "left" ? "left" : "right",
     brushType: parsed.brushType === "electric" ? "electric" : "manual",
+    rotatingStartEnabled: Boolean(parsed.rotatingStartEnabled),
+    rotatingStartIndex: clampInteger(parsed.rotatingStartIndex, 0, 7, 0),
+    // A missing preference predates the opt-out setting: Extend defaults on.
+    extendEnabled: parsed.extendEnabled !== false,
+    extendPreferenceVersion: parsed.extendPreferenceVersion === 2 ? 2 : null,
+    brainChallengeEnabled: Boolean(parsed.brainChallengeEnabled),
+    brainChallengeNextHand: parsed.brainChallengeNextHand === "left" ? "left" : "right",
+    hygienistFocusModes: normalizeHygienistFocusModes(parsed.hygienistFocusModes, normalizedValues),
     brushDurationSeconds: normalizedBrushDurationSeconds,
+    flossSecondsPerEdge: normalizeFlossEdgeSeconds(parsed.flossSecondsPerEdge),
     savedAt: Number.isFinite(Number(parsed.savedAt)) ? Number(parsed.savedAt) : undefined
   };
 }
@@ -272,8 +305,18 @@ function normalizePreferences(parsed) {
     keyword: typeof parsed.keyword === "string" ? parsed.keyword : "",
     brushingHand: parsed.brushingHand === "left" ? "left" : "right",
     brushType: parsed.brushType === "electric" ? "electric" : "manual",
+    rotatingStartEnabled: Boolean(parsed.rotatingStartEnabled),
+    rotatingStartIndex: clampInteger(parsed.rotatingStartIndex, 0, 7, 0),
+    // A missing preference predates the opt-out setting: Extend defaults on.
+    extendEnabled: parsed.extendEnabled !== false,
+    extendPreferenceVersion: parsed.extendPreferenceVersion === 2 ? 2 : null,
+    brainChallengeEnabled: Boolean(parsed.brainChallengeEnabled),
+    brainChallengeNextHand: parsed.brainChallengeNextHand === "left" ? "left" : "right",
     overlayTheme: typeof parsed.overlayTheme === "string" ? parsed.overlayTheme : "auto",
+    userId: typeof parsed.userId === "string" ? parsed.userId : null,
+    hygienistFocusModes: normalizeHygienistFocusModes(parsed.hygienistFocusModes, values),
     brushDurationSeconds: clampInteger(parsed.brushDurationSeconds, 90, 180, 120),
+    flossSecondsPerEdge: normalizeFlossEdgeSeconds(parsed.flossSecondsPerEdge),
     savedAt: Number.isFinite(Number(parsed.savedAt)) ? Number(parsed.savedAt) : undefined
   };
 }
@@ -283,9 +326,13 @@ export function getStorageConsentStatus() {
     return CONSENT_STATUS.denied;
   }
 
-  const stored = window.localStorage.getItem(STORAGE_CONSENT_KEY);
-  if (stored === CONSENT_STATUS.granted || stored === CONSENT_STATUS.denied) {
-    return stored;
+  try {
+    const stored = window.localStorage.getItem(STORAGE_CONSENT_KEY);
+    if (stored === CONSENT_STATUS.granted || stored === CONSENT_STATUS.denied) {
+      return stored;
+    }
+  } catch {
+    return CONSENT_STATUS.denied;
   }
 
   return CONSENT_STATUS.unknown;
@@ -297,7 +344,16 @@ export function setStorageConsent(granted) {
   }
 
   const nextStatus = granted ? CONSENT_STATUS.granted : CONSENT_STATUS.denied;
-  window.localStorage.setItem(STORAGE_CONSENT_KEY, nextStatus);
+
+  try {
+    window.localStorage.setItem(STORAGE_CONSENT_KEY, nextStatus);
+    if (window.localStorage.getItem(STORAGE_CONSENT_KEY) !== nextStatus) {
+      return CONSENT_STATUS.denied;
+    }
+  } catch {
+    return CONSENT_STATUS.denied;
+  }
+
   void syncLegacyStorageConsent(nextStatus);
   return nextStatus;
 }
@@ -459,6 +515,8 @@ export function saveLastBrushedSong(song) {
     keyword: "",
     brushingHand: "right",
     brushType: "manual",
+    rotatingStartEnabled: false,
+    rotatingStartIndex: 0,
     brushDurationSeconds: 120,
     savedAt: Date.now()
   });

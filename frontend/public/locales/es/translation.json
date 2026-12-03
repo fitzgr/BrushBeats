@@ -21,6 +21,7 @@
       "leftHand": "Mano izquierda",
       "rightHand": "Mano derecha",
       "resetTimer": "Reiniciar temporizador",
+      "stopMusic": "Detener musica",
       "privacyPolicy": "Politica de privacidad",
       "versionHistory": "Historial de versiones",
       "householdSetup": "Configuracion del hogar",
@@ -47,7 +48,7 @@
     "eyebrow": "BrushBeats",
     "title": {
       "mobile": "Cepillate donde sea y sigue el ritmo.",
-      "desktop": "Dos minutos de cepillado, el ritmo ideal y mejor energia."
+      "desktop": "Tempo de cepillado perfecto. Mejor vibra."
     },
     "subtitle": {
       "withBpm": "{{label}}: meta de {{bpm}} BPM, {{secondsPerTooth}} s por cara dental, transiciones de {{transitionSeconds}} s, {{ageText}}.",
@@ -71,28 +72,6 @@
       "teeth": "1. Dientes",
       "music": "2. Musica",
       "brush": "3. Cepillar"
-    },
-    "routine": {
-      "ariaLabel": "Hoja de ruta de cuidado dental",
-      "title": "Cuidado dental completo",
-      "intro": "Este es el companero completo del ritmo dental de tu hogar: cepillado, hilo dental e irrigador. La rutina de cada persona se sincroniza con la musica, ajustando el ritmo a sus necesidades unicas. Con el tiempo, todos desarrollan habitos naturales, uniformes y consistentes, para que cada diente, cada espacio y cada enjuague reciba el mismo cuidado.",
-      "expand": "Ampliar hoja de ruta",
-      "collapse": "Reducir hoja de ruta",
-      "available": "Disponible ahora",
-      "comingSoon": "Proximamente",
-      "bestPractice": "Mejores practicas",
-      "brushing": {
-        "title": "Cepillado",
-        "description": "Cepillado sincronizado con el ritmo, musica y guia de posicion de la mano."
-      },
-      "flossing": {
-        "title": "Hilo dental",
-        "description": "Usa hilo una vez al dia formando una C alrededor de cada diente, entrando suavemente bajo la encia y usando un tramo limpio en cada espacio."
-      },
-      "waterPicking": {
-        "title": "Irrigador dental",
-        "description": "Usa agua tibia con presion baja a media, apunta a 90 grados hacia la linea de la encia y detente 1-2 segundos entre dientes."
-      }
     },
     "languageFallbackNotice": "Este idioma todavia no esta disponible. Mostrando ingles.",
     "migration": {
@@ -153,21 +132,12 @@
       "caregiverSummarySubtitle": "Vista rapida de lo desbloqueado, lo cercano y donde conviene insistir ahora.",
       "filters": {
         "timeRange": "Periodo",
-        "activityType": "Actividad",
         "options": {
           "7d": "Ultimos 7 dias",
           "30d": "Ultimos 30 dias",
           "all": "Todo el tiempo",
-          "allActivities": "Todas las actividades",
-          "brushing": "Cepillado",
-          "flossing": "Hilo dental",
-          "waterPicking": "Irrigador"
+          "brushing": "Cepillado"
         }
-      },
-      "quickActionsTitle": "Registro rapido de rutinas",
-      "quickActions": {
-        "flossing": "Registrar hilo dental",
-        "waterPicking": "Registrar irrigador"
       },
       "stats": {
         "totalSessions": "Sesiones registradas",
@@ -184,9 +154,7 @@
       "nudgesTitle": "Sugerencias para cuidadores",
       "pointsBreakdown": {
         "brushing": "Cepillado +{{points}}",
-        "support": "Hilo/irrigador +{{points}}",
         "milestones": "Hitos dentales +{{points}}",
-        "variety": "Variedad de rutinas +{{points}}",
         "achievements": "Bonos por insignias +{{points}}"
       },
       "caregiverCards": {
@@ -195,36 +163,24 @@
         "nextRewardRoutineMix": "{{title}} necesita {{remaining}} tipos de rutina mas de {{target}}.",
         "nextRewardDevelopment": "{{title}} se desbloqueara con el siguiente cambio de etapa dental.",
         "noPendingReward": "Todas las recompensas actuales ya estan desbloqueadas.",
-        "routineMixTitle": "Variedad: {{current}}/{{total}}",
-        "routineMixPending": "Todavia falta: {{items}}.",
-        "routineMixComplete": "Ya se registran todos los tipos de rutina.",
         "badgeMixTitle": "Niveles de insignia",
         "badgeMixValue": "Bronce {{bronze}} · Plata {{silver}} · Oro {{gold}}"
       },
       "goalCards": {
         "weeklyBrushingTitle": "Meta semanal de cepillado",
         "weeklyBrushingProgress": "{{current}} de {{target}} completados esta semana. Faltan {{remaining}}.",
-        "weeklyBrushingComplete": "La meta semanal de cepillado se completo con {{current}} de {{target}}.",
-        "weeklySupportTitle": "Meta semanal de rutinas de apoyo",
-        "weeklySupportProgress": "{{current}} de {{target}} rutinas de apoyo completadas esta semana. Faltan {{remaining}}.",
-        "weeklySupportComplete": "La meta semanal de apoyo se completo con {{current}} de {{target}}."
+        "weeklyBrushingComplete": "La meta semanal de cepillado se completo con {{current}} de {{target}}."
       },
       "nudgeTitles": {
-        "goalsComplete": "Metas cumplidas",
         "weeklyBrushing": "Sigue el cepillado",
-        "weeklySupport": "Sigue la rutina de apoyo",
         "restartMomentum": "Reactivar la inercia",
         "stageTransition": "Momento del desarrollo",
-        "routineVariety": "Variedad de rutinas",
         "nextAchievement": "Insignia cercana"
       },
       "nudges": {
-        "goalsComplete": "La semana ya va en objetivo. Ahora conviene cuidar la constancia y sumar variedad de insignias.",
         "weeklyBrushing": "Programa {{remaining}} sesiones mas de cepillado para sostener el ritmo hacia {{target}} esta semana.",
-        "weeklySupport": "Agrega {{remaining}} rutinas mas de hilo o irrigador para llegar a {{target}} esta semana.",
         "restartMomentum": "No hubo cepillado en los ultimos dos dias. Una rutina hoy reactivara la inercia.",
         "stageTransition": "La sonrisa paso de {{previousStage}} a {{newStage}}. Este cambio es buen momento para explicar lo que ocurre y mantener la rutina estable.",
-        "routineVariety": "Todavia faltan rutinas de apoyo esta semana. Suma hilo dental o irrigador para ampliar la cobertura.",
         "nextAchievement": "{{badge}} esta a {{remaining}} de su meta de {{target}}."
       },
       "momentum": {
@@ -235,9 +191,7 @@
       },
       "recentSessionsTitle": "Sesiones recientes",
       "activityTypes": {
-        "brushing": "Sesion de cepillado",
-        "flossing": "Sesion de hilo dental",
-        "water-picking": "Sesion de irrigador"
+        "brushing": "Sesion de cepillado"
       },
       "recentSessionsSummary": "{{count}} sesiones en esta vista.",
       "sessionWithSong": "Cepillado con {{title}}",
@@ -340,18 +294,15 @@
         "levelStepPoints": "Puntos por nivel",
         "levelGrowthPoints": "Crecimiento por nivel",
         "brushingSessionPoints": "Puntos por cepillado",
-        "supportRoutinePoints": "Puntos por hilo / irrigador",
         "toothMilestonePoints": "Puntos por hitos dentales",
-        "routineVarietyPoints": "Bono por variedad",
         "weeklyBrushingSessions": "Meta semanal de cepillado",
-        "weeklySupportRoutines": "Meta semanal de apoyo",
         "memberName": "Nombre del miembro",
         "topTeeth": "Dientes superiores",
         "bottomTeeth": "Dientes inferiores",
         "language": "Idioma preferido",
         "brushingHand": "Mano de cepillado",
         "brushType": "Tipo de cepillo",
-        "duration": "Duracion de la rutina",
+        "duration": "Duracion de la rutina (segundos)",
         "keyword": "Palabra clave musical"
       }
     },
@@ -452,7 +403,25 @@
       "plus": "Edad aproximada: {{min}}+ {{unit}}"
     },
     "resultsTitle": "Laboratorio de tempo",
-    "resultsTitleMobile": "Tempo rapido"
+    "resultsTitleMobile": "Tempo rapido",
+    "routineReminder": {
+      "title": "Recordatorios después de la rutina",
+      "number": "Recordatorio {{number}}",
+      "enabled": "Mostrar después del cepillado",
+      "message": "Mensaje del recordatorio",
+      "frequency": "Cuándo mostrarlo",
+      "always": "Siempre",
+      "morning": "Solo por la mañana",
+      "evening": "Solo por la tarde o noche",
+      "morningEnd": "La mañana termina a las",
+      "cutoff": "La tarde comienza a las",
+      "remove": "Eliminar recordatorio",
+      "add": "Añadir recordatorio",
+      "note": "Hasta cinco recordatorios aparecen juntos al terminar el cepillado. No son notificaciones programadas.",
+      "storageOff": "El almacenamiento de sesión está desactivado. Los recordatorios se conservarán hasta recargar o cerrar la página.",
+      "edit": "Editar recordatorios",
+      "setup": "Configurar recordatorio"
+    }
   },
   "music": {
     "resultsTitle": "Descubre canciones",
@@ -504,6 +473,15 @@
     "selectedSong": "Seleccionada: {{title}} de {{artist}}",
     "upNext": "Siguiente: {{title}} de {{artist}}",
     "handPreference": "Mano para cepillarse",
+    "rotatingStartToggle": {
+      "label": "Vista previa de inicio",
+      "option": "Rotar la posicion inicial en cada sesion",
+      "hint": "Durante la cuenta regresiva de 5 segundos, parpadea la siguiente zona de inicio. El inicio rota por superior izquierda interna/externa, superior derecha interna/externa, inferior izquierda interna/externa e inferior derecha interna/externa.",
+      "statusSaved": "Guardado",
+      "statusSaving": "Guardando...",
+      "statusStorageOff": "Almacenamiento apagado",
+      "statusError": "Error al guardar"
+    },
     "duration": "Tiempo de cepillado",
     "durationHint": "El valor predeterminado es 2:00. Cambialo antes de empezar si esta persona necesita mas o menos tiempo.",
     "start": "Empezar cepillado ({{duration}})",
@@ -528,6 +506,10 @@
       "introMobile": "Sigue el marcador diente por diente. Las pausas de transicion ya estan incluidas dentro de la misma sesion de {{minutes}} minutos.",
       "introDesktop": "Cepilla todas las superficies dentales de manera uniforme durante todo el tiempo de cepillado de {{minutes}} minutos. Mantén las cerdas en un angulo de 45 grados hacia la linea de la encia y usa movimientos suaves para limpiar alejandote de las encias, asegurando que cada zona quede cubierta sin extender el tiempo recomendado de cepillado.",
       "countdownCallout": "Coloca el cepillo en posicion. El cepillado empieza en {{seconds}} s.",
+      "countdownPathStep": "Ruta {{step}}/{{total}}",
+      "startOutsideTooth": "Empieza afuera",
+      "startFrontTooth": "Lado de la mejilla (afuera)",
+      "startInsideTooth": "Lado de la lengua (adentro)",
       "handOrientation": "Orientacion de la mano",
       "leftView": "Vista para zurdos",
       "rightView": "Vista para diestros",
@@ -635,12 +617,12 @@
     }
   },
   "privacy": {
-    "analyticsMessage": "Ayuda a mejorar BrushBeats compartiendo analiticas anonimas de uso. Nunca enviamos texto escrito ni datos personales.",
+    "analyticsMessage": "Ayuda a mejorar BrushBeats con estadísticas de uso, incluidos rangos amplios de cantidad de dientes al empezar a cepillarte. No enviamos nombres, edades ni cantidades exactas de dientes.",
     "storageMessage": "BrushBeats puede guardar tu ultima sesion en la base de datos local de este navegador para que repitas rapidamente la misma configuracion de cepillado la proxima vez.",
     "modalTitle": "Politica de privacidad",
-    "modalBody1": "BrushBeats usa Google Analytics 4 solo cuando aceptas. Recopilamos eventos anonimos de uso para mejorar la app, como calculos de BPM, selecciones de canciones, inicios de cepillado, reinicios, finalizaciones y transiciones automáticas de cola.",
+    "modalBody1": "BrushBeats usa Google Analytics 4 solo si lo autorizas. Recopilamos eventos de uso para mejorar la aplicación, como selección de canciones, inicio y finalización del cepillado, pasos de registro y rangos amplios de cantidad de dientes. No estimamos edades a partir de estos rangos.",
     "modalBody2": "Tambien podemos guardar tu ultima sesion de cepillado en la base de datos local de este navegador solo cuando permites el almacenamiento. Esto te permite restaurar rapidamente la misma cancion, cantidad de dientes, filtros, mano de cepillado y duracion en tu proxima visita.",
-    "modalBody3": "No enviamos texto escrito en formularios, direcciones de correo, nombres, contrasenas ni informacion de pago. El almacenamiento relacionado con anuncios esta desactivado a menos que sea necesario para analiticas esenciales autorizadas por ti.",
+    "modalBody3": "No enviamos a Google Analytics texto de formularios, correos, nombres, contraseñas, identificadores del hogar, cantidades exactas de dientes, edades inferidas ni datos de pago. El almacenamiento publicitario está desactivado.",
     "modalBody4": "Tu eleccion de analiticas se guarda en este dispositivo y puedes cambiarla en cualquier momento usando los controles de Analiticas en el pie de pagina.",
     "storageModalTitle": "Aviso de almacenamiento",
     "storageModalBody1": "Cuando permites el almacenamiento, BrushBeats guarda datos solo en tu navegador usando una base de datos local y almacenamiento de compatibilidad limitado para poder recuperar tu configuracion en una visita futura.",

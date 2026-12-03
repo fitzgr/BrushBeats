@@ -1,5 +1,6 @@
 import { nowIso } from "./indexedDbService";
-import { getHouseholdSnapshot, syncHouseholdSnapshot as syncHouseholdSnapshotRequest } from "../api/client";
+import { getHouseholdSnapshot, getHouseholdEntitlement, syncHouseholdSnapshot as syncHouseholdSnapshotRequest } from "../api/client";
+import { isHouseholdAuthConfigured, loadVerifiedParentSession } from "../auth/neonAuthClient";
 import { STORE_NAMES } from "./indexedDbService";
 import { getHousehold, getUsersByHousehold, putItem, updateHousehold } from "./storeHelpers";
 import { getUserScopedState, saveUserScopedDefaults } from "./userScopedStateService";
@@ -133,7 +134,8 @@ async function buildSnapshot(householdId) {
   const users = await getUsersByHousehold(householdId);
   const members = await Promise.all(
     users
-      .filter((member) => !member.isDeleted)
+      // Include explicit deletion tombstones, otherwise another device cannot
+      // learn which member the parent intentionally removed.
       .map(async (member) => {
         const scopedState = await getUserScopedState(member.userId, {});
 
@@ -156,16 +158,37 @@ export async function syncHouseholdSnapshot(householdId) {
     return null;
   }
 
-  if (!hasCloudSyncAccess(snapshot.household.subscriptionTier)) {
-    await updateHousehold(householdId, {
-      syncStatus: "subscriber-required"
-    });
+  if (!isHouseholdAuthConfigured()) {
+    return { ok: false, skipped: true, reason: "cloud-auth-not-configured" };
+  }
 
-    return {
-      ok: false,
-      skipped: true,
-      reason: "subscriber-required"
-    };
+  // Brushing stays fully local until a verified parent signs in. Onboarding
+  // should not report an error simply because the family has not connected.
+  const verifiedSession = await loadVerifiedParentSession().catch(() => null);
+  if (!verifiedSession?.user || !verifiedSession.jwt) {
+    return { ok: false, skipped: true, reason: "parent-sign-in-required" };
+  }
+
+  // Server-issued subscription records are the sole source of entitlement.
+  // The legacy local subscriptionTier must not disable an active free trial
+  // or turn an expired household back into a paying account.
+  // An unclaimed local family should remain local-only until the parent
+  // explicitly connects it. A missing cloud household is not a failed save.
+  let entitlement;
+  try {
+    ({ entitlement } = await getHouseholdEntitlement(householdId));
+  } catch (error) {
+    if (error?.code === "household_not_found" || error?.status === 404) {
+      // This family has not been claimed (or is not accessible to the account).
+      // Keep local records while clearing stale "sync error" UI state.
+      await updateHousehold(householdId, { syncStatus: "local-only" });
+      return { ok: false, skipped: true, reason: "household-not-connected" };
+    }
+    throw error;
+  }
+  if (!entitlement?.allowed) {
+    await updateHousehold(householdId, { syncStatus: "subscriber-required" });
+    return { ok: false, skipped: true, reason: "subscriber-required" };
   }
 
   const response = await syncHouseholdSnapshotRequest(householdId, snapshot);
@@ -206,16 +229,12 @@ export async function trySyncHouseholdSnapshot(householdId) {
 }
 
 export async function hydrateHouseholdFromCloud(householdId) {
-  const localHousehold = await getHousehold(householdId);
-
-  if (!localHousehold?.householdId || !hasCloudSyncAccess(localHousehold.subscriptionTier)) {
-    return {
-      ok: false,
-      skipped: true,
-      reason: "subscriber-required"
-    };
+  if (!isHouseholdAuthConfigured()) {
+    return { ok: false, skipped: true, reason: "cloud-auth-not-configured" };
   }
 
+  // Households can be restored to a new device after the verified parent
+  // signs in. They need not exist in that device's local IndexedDB first.
   const snapshot = await getHouseholdSnapshot(householdId);
   const household = await importHouseholdSnapshot(snapshot);
   return {
