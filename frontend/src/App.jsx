@@ -1,31 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import SongList from "./components/SongList";
 import Player from "./components/Player";
 import BrushingGuide from "./components/BrushingGuide";
-import WaterFlossingGuide from "./components/WaterFlossingGuide";
-import AgeThemePanel from "./components/AgeThemePanel";
+import RoutineReminderSettings from "./components/RoutineReminderSettings";
+import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
+import { getNextGuideStepAfterCompletion } from "./lib/guideWorkflow";
 import HouseholdSetupPanel from "./components/HouseholdSetupPanel";
 import HouseholdOverviewPanel from "./components/HouseholdOverviewPanel";
 import HouseholdManagementPanel from "./components/HouseholdManagementPanel";
-import AchievementBadgeList from "./components/AchievementBadgeList";
-import ProgressDashboardPanel from "./components/ProgressDashboardPanel";
+import HouseholdAuthPanel from "./components/HouseholdAuthPanel";
 import TranslationWorkshop from "./components/TranslationWorkshop";
 import VersionHistory from "./components/VersionHistory";
+import MyStoryPage from "./components/MyStoryPage";
+import ArtistPromoPage from "./components/ArtistPromoPage";
 import { clearPersistedPhase2Data, loadPersistedAppState } from "./db/appStateService";
 import { loadHouseholdOverview, switchActiveHouseholdUser } from "./db/householdOverviewService";
 import { awardAchievementsForUser } from "./db/achievementEngineService";
 import { archiveHouseholdMember, loadHouseholdManagement, removeHouseholdMember, restoreHouseholdMember, saveHouseholdMember, saveHouseholdSettings } from "./db/householdManagementService";
 import { initializePhase2Migration } from "./db/migrationService";
 import { loadUserProgressDashboard } from "./db/progressDashboardService";
-import { getAchievementPresentation } from "./db/rewardProgressionService";
 import { completeHouseholdOnboarding, saveHouseholdOnboardingDraft, setHouseholdOnboardingUiDismissed } from "./db/householdSetupService";
 import { createBrushingSession, logToothChange, updateUser } from "./db/storeHelpers";
 import { getUserScopedState, saveUserScopedDefaults, saveUserScopedFavoriteSongs, saveUserScopedLastSession } from "./db/userScopedStateService";
 import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.ts";
-import { getBpm, getGeoCountry, getSongs, getYoutubeVideo } from "./api/client";
-import { buildReinforcementPool, getAgeMessageGroupCount, pickReinforcementMessage } from "./lib/reinforcementMessages";
+import { getGeoCountry, getSongs, getYoutubeVideo } from "./api/client";
+import { parsePlayerVideoId } from "./lib/playerVideoId";
+import { calculateBpm } from "./lib/bpm";
+import { buildBrushingSessionTimeline, buildSegments, buildFlossingSegments, normalizeFlossEdgeSeconds, DEFAULT_FLOSS_EDGE_SECONDS } from "./lib/brushingTimeline";
+import { buildFocusSurfaceModeMapFromSelector } from "./lib/focusModes";
+import { buildReinforcementPool, pickReinforcementMessage } from "./lib/reinforcementMessages";
 import {
   analyticsEnabled,
   getAnalyticsConsentStatus,
@@ -49,10 +54,11 @@ import {
   setStorageBannerDismissed,
   setStorageConsent
 } from "./lib/storagePreference";
-import { buildAgeEstimateFromActualAge, buildAgeEstimateFromPhase, estimateAgeFromTeethFull, inferMusicAgeBucket } from "./lib/teethAge";
+import { estimateAgeFromTeethFull, inferMusicAgeBucket } from "./lib/teethAge";
 import { buildAgeUiProfile } from "./lib/ageUiProfile";
 import { useDeviceContext } from "./lib/deviceContext";
-import { getOverlayThemeOptions, OVERLAY_THEME_AUTO } from "./lib/overlayThemes";
+import { OVERLAY_THEME_AUTO } from "./lib/overlayThemes";
+import { mergePreferenceDefaults } from "./lib/preferenceFreshness";
 import { buildUserMusicContext } from "./lib/userMusicContext";
 import "./App.css";
 
@@ -60,7 +66,71 @@ const DEFAULT_VALUES = { top: 16, bottom: 16 };
 const DEFAULT_BRUSH_DURATION_SECONDS = 120;
 const BRUSH_DURATION_OPTIONS = [90, 120, 150, 180];
 const START_DELAY_SECONDS = 5;
-const DEFAULT_AGE_SIMULATION = { active: false, mode: "exact", phase: "primary", value: 2, unit: "years" };
+const ROTATING_START_CUE_MS = 2000;
+const ROTATING_START_DELAY_SECONDS = 3 * ROTATING_START_CUE_MS / 1000;
+const ROTATING_START_SEGMENT_SEQUENCE = [
+  "back-top-left",
+  "front-top-left",
+  "back-top-right",
+  "front-top-right",
+  "back-bottom-left",
+  "front-bottom-left",
+  "back-bottom-right",
+  "front-bottom-right"
+];
+const YOUTUBE_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+const HYGIENIST_FOCUS_MODES = ["none", "front", "back", "both"];
+
+function buildHygienistFocusModeMap(topTeeth, bottomTeeth, existingModes = {}) {
+  const nextModes = {};
+  const safeTop = Math.max(0, Math.floor(Number(topTeeth || 0)));
+  const safeBottom = Math.max(0, Math.floor(Number(bottomTeeth || 0)));
+
+  function getPersistedMode(jaw, index) {
+    const canonicalKey = `${jaw}-${index}`;
+    const legacyColonKey = `${jaw}:${index}`;
+    const mode = existingModes?.[canonicalKey] ?? existingModes?.[legacyColonKey];
+    return HYGIENIST_FOCUS_MODES.includes(mode) ? mode : "none";
+  }
+
+  for (let index = 0; index < safeTop; index += 1) {
+    nextModes[`top-${index}`] = getPersistedMode("top", index);
+  }
+
+  for (let index = 0; index < safeBottom; index += 1) {
+    nextModes[`bottom-${index}`] = getPersistedMode("bottom", index);
+  }
+
+  return nextModes;
+}
+
+function normalizeHygienistFocusModesForValues(rawModes, values) {
+  return buildHygienistFocusModeMap(values?.top, values?.bottom, rawModes || {});
+}
+
+function isBrushBeatsDevGithubPages() {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  const host = String(window.location.host || "").toLowerCase();
+  const path = String(window.location.pathname || "");
+  return host === "fitzgr.github.io" && path.startsWith("/BrushBeats-dev");
+}
+
+function normalizeYoutubeVideoId(value) {
+  const candidate = String(value || "").trim();
+  return YOUTUBE_VIDEO_ID_REGEX.test(candidate) ? candidate : null;
+}
+
+function buildYoutubeEmbedUrl(videoId) {
+  const safeVideoId = normalizeYoutubeVideoId(videoId);
+  if (!safeVideoId) {
+    return null;
+  }
+
+  return `https://www.youtube-nocookie.com/embed/${safeVideoId}?rel=0`;
+}
 
 function clampValue(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -169,8 +239,11 @@ function buildHouseholdSetupDraft({ household, activeUser, onboardingDraft, user
     bottomTeethCount,
     brushingHand: onboardingDraft?.brushingHand || userDefaults?.brushingHand || "right",
     brushType: onboardingDraft?.brushType || userDefaults?.brushType || "manual",
+    rotatingStartEnabled: Boolean(onboardingDraft?.rotatingStartEnabled ?? userDefaults?.rotatingStartEnabled ?? false),
+    rotatingStartIndex: clampValue(Math.floor(Number(onboardingDraft?.rotatingStartIndex ?? userDefaults?.rotatingStartIndex ?? 0) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1),
     overlayTheme: onboardingDraft?.overlayTheme || userDefaults?.overlayTheme || OVERLAY_THEME_AUTO,
     brushDurationSeconds: Number(onboardingDraft?.brushDurationSeconds || userDefaults?.brushDurationSeconds || DEFAULT_BRUSH_DURATION_SECONDS),
+    flossSecondsPerEdge: normalizeFlossEdgeSeconds(userDefaults?.flossSecondsPerEdge),
     keyword: onboardingDraft?.keyword || userDefaults?.keyword || "",
     filters: onboardingDraft?.filters || userDefaults?.filters || createInitialSongPreferences(totalTeethCount),
     additionalMembers: Array.isArray(onboardingDraft?.additionalMembers) ? onboardingDraft.additionalMembers : [],
@@ -178,230 +251,27 @@ function buildHouseholdSetupDraft({ household, activeUser, onboardingDraft, user
   };
 }
 
-function buildCompletionCelebrationMessage(t, fallbackMessage, unlockedAchievements, dashboard) {
-  const highlightedAchievement = Array.isArray(unlockedAchievements) && unlockedAchievements.length > 0
-    ? [...unlockedAchievements]
-      .map((achievement) => getAchievementPresentation(achievement))
-      .sort((left, right) => Number(right.pointsAwarded || 0) - Number(left.pointsAwarded || 0))[0]
-    : null;
-
-  if (highlightedAchievement) {
-    return t("app.achievements.completionCelebration.unlocked", {
-      badge: t(`app.achievements.types.${highlightedAchievement.achievementType}.title`),
-      tier: t(`app.achievements.tiers.${highlightedAchievement.tier || "bronze"}`),
-      points: highlightedAchievement.pointsAwarded || 0
-    });
+function mergeStoredDefaults(userDefaults, legacyPreferences) {
+  const merged = mergePreferenceDefaults(userDefaults, legacyPreferences);
+  if (!merged) {
+    return null;
   }
 
-  if (dashboard?.nextAchievement) {
-    if (dashboard.goals?.summary?.allComplete) {
-      return t("app.achievements.completionCelebration.goalsComplete", {
-        brushing: dashboard.goals.weeklyBrushing.target,
-        support: dashboard.goals.weeklySupport.target
-      });
-    }
-
-    if (dashboard.goals?.summary?.nextFocus) {
-      const focusKey = dashboard.goals.summary.nextFocus === "support" ? "weeklySupport" : "weeklyBrushing";
-      const focusGoal = dashboard.goals[focusKey];
-      return t(`app.achievements.completionCelebration.${focusKey}`, {
-        current: focusGoal.current,
-        target: focusGoal.target,
-        remaining: focusGoal.remaining
-      });
-    }
-
-    if (dashboard.caregiverNudges?.length > 0) {
-      const topNudge = dashboard.caregiverNudges[0];
-      if (topNudge.key === "stageTransition") {
-        return t("app.achievements.completionCelebration.stageTransition", {
-          previousStage: t(`age.stages.${topNudge.values.previousStage}.label`),
-          newStage: t(`age.stages.${topNudge.values.newStage}.label`)
-        });
-      }
-
-      if (topNudge.key === "nextAchievement") {
-        return t("app.achievements.completionCelebration.nextAchievement", {
-          badge: t(`app.achievements.types.${topNudge.values.achievementType}.title`),
-          remaining: topNudge.values.remaining,
-          target: topNudge.values.target
-        });
-      }
-
-      return t(`app.achievements.completionCelebration.${topNudge.key}`, topNudge.values);
-    }
-
-    return t("app.achievements.completionCelebration.progress", {
-      level: dashboard.progression.currentLevel,
-      remainingPoints: dashboard.progression.pointsToNextLevel,
-      badge: t(`app.achievements.types.${dashboard.nextAchievement.achievementType}.title`)
-    });
-  }
-
-  return fallbackMessage;
-}
-
-function daysAgoIso(daysAgo) {
-  const date = new Date();
-  date.setDate(date.getDate() - daysAgo);
-  return date.toISOString();
-}
-
-function buildMockProgressDashboard(phase = "adult") {
-  const presets = {
-    infant: {
-      totals: { totalSessions: 12, completionRate: 92, streakDays: 4, monthlySessions: 16 },
-      progression: { currentLevel: 2, points: 84, nextLevelPoints: 120, pointsToNextLevel: 36, progressPercent: 70 },
-      weeklyBrushing: { current: 6, target: 7, remaining: 1, percent: 86, complete: false },
-      weeklySupport: { current: 2, target: 3, remaining: 1, percent: 67, complete: false },
-      routineCoverage: { current: 2, target: 3, missingTypes: ["water-picking"] },
-      tierCounts: { bronze: 2, silver: 1, gold: 0 },
-      momentum: "starting",
-      nextAchievement: { achievementType: "routine-mix", progress: { measure: "distinctRoutineTypes", remaining: 1, target: 3 } },
-      caregiverNudges: [
-        { key: "weeklyBrushing", priority: 1, values: { remaining: 1, target: 7, current: 6 } },
-        { key: "nextAchievement", priority: 2, values: { achievementType: "routine-mix", remaining: 1, target: 3 } }
-      ],
-      achievements: [
-        { achievementId: "preview-first", achievementType: "first-session", tier: "bronze", pointsAwarded: 15 },
-        { achievementId: "preview-streak3", achievementType: "streak-3", tier: "silver", pointsAwarded: 40 }
-      ],
-      toothMilestones: [
-        { toothHistoryId: "preview-m1", label: "tooth-added", recordedAt: daysAgoIso(8), newToothStage: "infant" },
-        { toothHistoryId: "preview-m2", label: "manual-adjustment", recordedAt: daysAgoIso(21), newToothStage: "infant" }
-      ]
-    },
-    toddler: {
-      totals: { totalSessions: 26, completionRate: 94, streakDays: 7, monthlySessions: 20 },
-      progression: { currentLevel: 4, points: 176, nextLevelPoints: 220, pointsToNextLevel: 44, progressPercent: 80 },
-      weeklyBrushing: { current: 8, target: 8, remaining: 0, percent: 100, complete: true },
-      weeklySupport: { current: 2, target: 3, remaining: 1, percent: 67, complete: false },
-      routineCoverage: { current: 2, target: 3, missingTypes: ["water-picking"] },
-      tierCounts: { bronze: 3, silver: 2, gold: 1 },
-      momentum: "building",
-      nextAchievement: { achievementType: "stage-transition", progress: { measure: "stageTransitions", remaining: 1, target: 1 } },
-      caregiverNudges: [
-        { key: "weeklySupport", priority: 1, values: { remaining: 1, target: 3, current: 2 } },
-        { key: "stageTransition", priority: 2, values: { previousStage: "infant", newStage: "toddler" } }
-      ],
-      achievements: [
-        { achievementId: "preview-first", achievementType: "first-session", tier: "bronze", pointsAwarded: 15 },
-        { achievementId: "preview-routine-mix", achievementType: "routine-mix", tier: "silver", pointsAwarded: 45 },
-        { achievementId: "preview-stage", achievementType: "stage-transition", tier: "gold", pointsAwarded: 90 }
-      ],
-      toothMilestones: [
-        { toothHistoryId: "preview-m1", label: "stage-changed", recordedAt: daysAgoIso(6), previousToothStage: "infant", newToothStage: "toddler" },
-        { toothHistoryId: "preview-m2", label: "tooth-added", recordedAt: daysAgoIso(18), newToothStage: "toddler" }
-      ]
-    },
-    primary: {
-      totals: { totalSessions: 39, completionRate: 91, streakDays: 9, monthlySessions: 24 },
-      progression: { currentLevel: 5, points: 258, nextLevelPoints: 320, pointsToNextLevel: 62, progressPercent: 81 },
-      weeklyBrushing: { current: 9, target: 10, remaining: 1, percent: 90, complete: false },
-      weeklySupport: { current: 3, target: 3, remaining: 0, percent: 100, complete: true },
-      routineCoverage: { current: 3, target: 3, missingTypes: [] },
-      tierCounts: { bronze: 3, silver: 3, gold: 1 },
-      momentum: "building",
-      nextAchievement: { achievementType: "ten-sessions", progress: { measure: "completedSessions", remaining: 1, target: 10 } },
-      caregiverNudges: [
-        { key: "weeklyBrushing", priority: 1, values: { remaining: 1, target: 10, current: 9 } },
-        { key: "nextAchievement", priority: 2, values: { achievementType: "ten-sessions", remaining: 1, target: 10 } }
-      ],
-      achievements: [
-        { achievementId: "preview-streak7", achievementType: "streak-7", tier: "silver", pointsAwarded: 70 },
-        { achievementId: "preview-ten", achievementType: "ten-sessions", tier: "silver", pointsAwarded: 60 }
-      ],
-      toothMilestones: [
-        { toothHistoryId: "preview-m1", label: "tooth-added", recordedAt: daysAgoIso(9), newToothStage: "primary" },
-        { toothHistoryId: "preview-m2", label: "manual-adjustment", recordedAt: daysAgoIso(28), newToothStage: "primary" }
-      ]
-    },
-    mixed: {
-      totals: { totalSessions: 48, completionRate: 89, streakDays: 11, monthlySessions: 28 },
-      progression: { currentLevel: 6, points: 344, nextLevelPoints: 420, pointsToNextLevel: 76, progressPercent: 82 },
-      weeklyBrushing: { current: 10, target: 10, remaining: 0, percent: 100, complete: true },
-      weeklySupport: { current: 4, target: 4, remaining: 0, percent: 100, complete: true },
-      routineCoverage: { current: 3, target: 3, missingTypes: [] },
-      tierCounts: { bronze: 3, silver: 3, gold: 2 },
-      momentum: "strong",
-      nextAchievement: { achievementType: "twenty-sessions", progress: { measure: "completedSessions", remaining: 2, target: 20 } },
-      caregiverNudges: [
-        { key: "goalsComplete", priority: 0, values: { brushing: 10, support: 4 } },
-        { key: "nextAchievement", priority: 1, values: { achievementType: "twenty-sessions", remaining: 2, target: 20 } }
-      ],
-      achievements: [
-        { achievementId: "preview-streak7", achievementType: "streak-7", tier: "silver", pointsAwarded: 70 },
-        { achievementId: "preview-routine-mix", achievementType: "routine-mix", tier: "gold", pointsAwarded: 90 },
-        { achievementId: "preview-stage", achievementType: "stage-transition", tier: "gold", pointsAwarded: 100 }
-      ],
-      toothMilestones: [
-        { toothHistoryId: "preview-m1", label: "stage-changed", recordedAt: daysAgoIso(12), previousToothStage: "primary", newToothStage: "mixed" },
-        { toothHistoryId: "preview-m2", label: "tooth-added", recordedAt: daysAgoIso(24), newToothStage: "mixed" }
-      ]
-    },
-    adult: {
-      totals: { totalSessions: 62, completionRate: 93, streakDays: 15, monthlySessions: 31 },
-      progression: { currentLevel: 8, points: 512, nextLevelPoints: 620, pointsToNextLevel: 108, progressPercent: 83 },
-      weeklyBrushing: { current: 10, target: 10, remaining: 0, percent: 100, complete: true },
-      weeklySupport: { current: 3, target: 4, remaining: 1, percent: 75, complete: false },
-      routineCoverage: { current: 2, target: 3, missingTypes: ["water-picking"] },
-      tierCounts: { bronze: 3, silver: 4, gold: 3 },
-      momentum: "strong",
-      nextAchievement: { achievementType: "twenty-sessions", progress: { measure: "completedSessions", remaining: 1, target: 20 } },
-      caregiverNudges: [
-        { key: "weeklySupport", priority: 1, values: { remaining: 1, target: 4, current: 3 } },
-        { key: "nextAchievement", priority: 2, values: { achievementType: "twenty-sessions", remaining: 1, target: 20 } }
-      ],
-      achievements: [
-        { achievementId: "preview-ten", achievementType: "ten-sessions", tier: "silver", pointsAwarded: 60 },
-        { achievementId: "preview-twenty", achievementType: "twenty-sessions", tier: "gold", pointsAwarded: 110 },
-        { achievementId: "preview-stage", achievementType: "stage-transition", tier: "gold", pointsAwarded: 100 }
-      ],
-      toothMilestones: [
-        { toothHistoryId: "preview-m1", label: "stage-changed", recordedAt: daysAgoIso(16), previousToothStage: "mixed", newToothStage: "adult" },
-        { toothHistoryId: "preview-m2", label: "manual-adjustment", recordedAt: daysAgoIso(31), newToothStage: "adult" }
-      ]
-    }
-  };
-
-  const preset = presets[phase] || presets.adult;
-
+  // Preserve rotation settings from whichever snapshot is newest, without
+  // letting an older user defaults mirror hide newer hygienist selections.
   return {
-    totals: preset.totals,
-    progression: {
-      ...preset.progression,
-      pointsBreakdown: [
-        { key: "brushing", points: Math.round(preset.progression.points * 0.34) },
-        { key: "support", points: Math.round(preset.progression.points * 0.18) },
-        { key: "milestones", points: Math.round(preset.progression.points * 0.16) },
-        { key: "variety", points: Math.round(preset.progression.points * 0.12) },
-        { key: "achievements", points: Math.round(preset.progression.points * 0.2) }
-      ]
-    },
-    goals: {
-      weeklyBrushing: preset.weeklyBrushing,
-      weeklySupport: preset.weeklySupport
-    },
-    nextAchievement: preset.nextAchievement,
-    caregiverSummary: {
-      routineCoverage: preset.routineCoverage,
-      tierCounts: preset.tierCounts,
-      momentum: preset.momentum
-    },
-    caregiverNudges: preset.caregiverNudges,
-    recentAchievements: preset.achievements,
-    recentSessions: [
-      { sessionId: `${phase}-s1`, sessionType: "brushing", songTitle: "Dance Around the Sink", completedAt: daysAgoIso(1), targetDurationSeconds: 120 },
-      { sessionId: `${phase}-s2`, sessionType: "flossing", completedAt: daysAgoIso(3), targetDurationSeconds: 90 },
-      { sessionId: `${phase}-s3`, sessionType: "water-picking", completedAt: daysAgoIso(5), targetDurationSeconds: 60 }
-    ],
-    toothMilestones: preset.toothMilestones
+    ...merged,
+    rotatingStartEnabled: Boolean(merged.rotatingStartEnabled),
+    rotatingStartIndex: clampValue(
+      Math.floor(Number(merged.rotatingStartIndex ?? 0) || 0),
+      0,
+      ROTATING_START_SEGMENT_SEQUENCE.length - 1
+    )
   };
 }
 
 function App() {
   const { t, i18n } = useTranslation();
-  const ageSimulationAvailable = true;
   const [dbStatus, setDbStatus] = useState(() => {
     if (typeof window === "undefined") {
       return { ready: false, mode: "legacy-storage-fallback" };
@@ -422,7 +292,7 @@ function App() {
     }
 
     const mode = new URLSearchParams(window.location.search).get("mode");
-    return mode === "workshop" || mode === "history" ? mode : "brush";
+    return mode === "workshop" || mode === "history" || mode === "artists" ? mode : "brush";
   });
   const [values, setValues] = useState(DEFAULT_VALUES);
   const [bpmData, setBpmData] = useState(null);
@@ -443,6 +313,7 @@ function App() {
   const [isSongPoolExhausted, setIsSongPoolExhausted] = useState(false);
   const [loading, setLoading] = useState({ bpm: false, songs: false, player: false });
   const [backendStatus, setBackendStatus] = useState("");
+  const [dbRetrying, setDbRetrying] = useState(false);
   const [error, setError] = useState("");
   const [analyticsConsent, setAnalyticsConsentState] = useState(() => getAnalyticsConsentStatus());
   const [storageConsent, setStorageConsentState] = useState(() => getStorageConsentStatus());
@@ -450,16 +321,49 @@ function App() {
   const [lastSession, setLastSession] = useState(null);
   const [languageFallbackState, setLanguageFallbackState] = useState(() => getLanguageFallbackInfo());
   const [activeModal, setActiveModal] = useState(null);
+  const [storageToggleRequest, setStorageToggleRequest] = useState(null);
+  const [storageToggleNotice, setStorageToggleNotice] = useState("");
   const [workflowStep, setWorkflowStep] = useState("teeth");
+  const isFlossing = workflowStep === "floss";
+  const isGuideStep = isFlossing || workflowStep === "brush";
+  const sessionActivityRef = useRef("brush");
+  const [flossFocusModes, setFlossFocusModes] = useState(() => {
+    if (typeof window === "undefined" || getStorageConsentStatus() !== "granted") return {};
+    try {
+      const saved = JSON.parse(window.localStorage.getItem("brushbeats_floss_brushing_template_focus_v2") || "{}");
+      return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    if (storageConsent !== "granted") return;
+    try {
+      window.localStorage.setItem("brushbeats_floss_brushing_template_focus_v2", JSON.stringify(flossFocusModes));
+    } catch {
+      // Keep the in-memory selections if browser storage is unavailable.
+    }
+  }, [flossFocusModes, storageConsent]);
   const [brushingHand, setBrushingHand] = useState("right");
   const [brushType, setBrushType] = useState("manual");
   const [overlayThemeChoice, setOverlayThemeChoice] = useState(OVERLAY_THEME_AUTO);
-  const [expandedRoutineCard, setExpandedRoutineCard] = useState(null);
   const [brushDurationSeconds, setBrushDurationSeconds] = useState(DEFAULT_BRUSH_DURATION_SECONDS);
+  const [flossSecondsPerEdge, setFlossSecondsPerEdge] = useState(DEFAULT_FLOSS_EDGE_SECONDS);
+  const [rotatingStartEnabled, setRotatingStartEnabled] = useState(false);
+  const [extendEnabled, setExtendEnabled] = useState(true);
+  const [rotatingStartIndex, setRotatingStartIndex] = useState(0);
+  const [rotatingStartPersistStatus, setRotatingStartPersistStatus] = useState("idle");
+  const [brainChallengeEnabled, setBrainChallengeEnabled] = useState(false);
+  const [brainChallengeNextHand, setBrainChallengeNextHand] = useState("right");
+  const [brainChallengeInfoOpen, setBrainChallengeInfoOpen] = useState(false);
+  const [rotatingStartInfoOpen, setRotatingStartInfoOpen] = useState(false);
+  const [extendInfoOpen, setExtendInfoOpen] = useState(false);
+  const [sessionBrushingHand, setSessionBrushingHand] = useState(null);
+  const [hygienistFocusModes, setHygienistFocusModes] = useState(() => buildHygienistFocusModeMap(DEFAULT_VALUES.top, DEFAULT_VALUES.bottom));
+  const [sessionStartSegmentKey, setSessionStartSegmentKey] = useState(null);
   const [brushControlCue, setBrushControlCue] = useState(null);
   const [queuedSongPreview, setQueuedSongPreview] = useState(null);
   const [playerCommand, setPlayerCommand] = useState({ type: "idle", nonce: 0 });
-  const [waterFlossingMusicVolume, setWaterFlossingMusicVolume] = useState(100);
   const [autoRestoredBrushView, setAutoRestoredBrushView] = useState(false);
   const [geoCountry, setGeoCountry] = useState(null);
   const [completionMessage, setCompletionMessage] = useState("");
@@ -467,13 +371,44 @@ function App() {
   const [favoriteSongs, setFavoriteSongs] = useState([]);
   const [householdProfile, setHouseholdProfile] = useState(null);
   const [activeHouseholdUser, setActiveHouseholdUser] = useState(null);
+  const reminderStorageKey = `brushbeats:routine-reminder:v1:${import.meta.env.BASE_URL}`;
+  const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
+  const [routineReminders, setRoutineReminders] = useState(() => {
+    if (storageConsent !== "granted") return {};
+    try {
+      const stored = JSON.parse(window.localStorage.getItem(reminderStorageKey) || "{}");
+      return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+    } catch {
+      return {};
+    }
+  });
+  const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
+  const [completedReminder, setCompletedReminder] = useState(null);
+  const [showFlossingHandoff, setShowFlossingHandoff] = useState(false);
+  const routineReminder = routineReminders[reminderProfileKey];
+
+  function changeRoutineReminder(reminders) {
+    setRoutineReminders((current) => ({
+      ...current,
+      [reminderProfileKey]: normalizeRoutineReminders(reminders)
+    }));
+  }
+
+  useEffect(() => {
+    if (storageConsent !== "granted") return;
+    try {
+      if (Object.keys(routineReminders).length) window.localStorage.setItem(reminderStorageKey, JSON.stringify(routineReminders));
+    } catch {
+      // The settings still work for this page visit.
+    }
+  }, [routineReminders, reminderStorageKey, storageConsent]);
   const [householdOverview, setHouseholdOverview] = useState(null);
   const [householdManagement, setHouseholdManagement] = useState(null);
   const [householdManagementSaving, setHouseholdManagementSaving] = useState(false);
   const [householdManagementNotice, setHouseholdManagementNotice] = useState("");
   const [progressDashboard, setProgressDashboard] = useState(null);
   const [recentUnlockedAchievements, setRecentUnlockedAchievements] = useState([]);
-  const [progressDashboardFilters, setProgressDashboardFilters] = useState({ timeRange: "30d", activityType: "all" });
+  const [progressDashboardFilters, setProgressDashboardFilters] = useState({ timeRange: "30d", activityType: "brushing" });
   const [persistedMigrationState, setPersistedMigrationState] = useState(null);
   const [householdOnboardingState, setHouseholdOnboardingState] = useState(null);
   const [householdOnboardingUiState, setHouseholdOnboardingUiState] = useState(null);
@@ -481,28 +416,6 @@ function App() {
   const [householdSetupSaving, setHouseholdSetupSaving] = useState(false);
   const [persistedStateRevision, setPersistedStateRevision] = useState(0);
   const [queuedStoredSongKey, setQueuedStoredSongKey] = useState("");
-  const [ageSimulation, setAgeSimulation] = useState(() => {
-    if (typeof window === "undefined") {
-      return DEFAULT_AGE_SIMULATION;
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    const unit = params.get("simAgeUnit") === "months" ? "months" : "years";
-    const rawValue = Number(params.get("simAge"));
-    const mode = params.get("simAgeMode") === "phase" ? "phase" : "exact";
-    const phase = ["infant", "toddler", "primary", "mixed", "adult"].includes(params.get("simAgePhase"))
-      ? params.get("simAgePhase")
-      : DEFAULT_AGE_SIMULATION.phase;
-
-    return {
-      active: params.get("simulateAge") === "1",
-      mode,
-      phase,
-      value: Number.isFinite(rawValue) ? rawValue : DEFAULT_AGE_SIMULATION.value,
-      unit
-    };
-  });
-  const [showAgeExperienceLab, setShowAgeExperienceLab] = useState(() => ageSimulation.active);
   const seenSongsByQueryRef = useRef(new Map());
   const playedSongsRef = useRef(new Set());
   const queuedSongRef = useRef(null);
@@ -511,7 +424,6 @@ function App() {
   const playbackSecondsRef = useRef(0);
   const countdownDeadlineRef = useRef(null);
   const playOnCountdownEndRef = useRef(false);
-  const compactRoutineRef = useRef(storageBannerDismissed || storageConsent !== "unknown");
   const preferencesHydratedRef = useRef(false);
   const repeatSessionBootstrapRef = useRef(false);
   const restoredSessionRef = useRef(null);
@@ -522,45 +434,66 @@ function App() {
   const sessionStartedAtRef = useRef(null);
   const loggedCompletedSessionRef = useRef(null);
   const previousTrackedTeethRef = useRef(null);
+  const appliedSharedVideoRef = useRef("");
+  const lastRotatingPersistedRef = useRef({ enabled: false, index: 0 });
   const analyticsAvailable = useMemo(() => analyticsEnabled(), []);
+  const enableHygienistFocusExperience = useMemo(() => isBrushBeatsDevGithubPages(), []);
   const device = useDeviceContext();
   const totalTeeth = values.top + values.bottom;
   const toothAgeEstimate = bpmData?.ageEstimate || estimateAgeFromTeethFull(totalTeeth);
-  const simulatedAgeEstimate = useMemo(
-    () => ageSimulationAvailable && ageSimulation.active
-      ? ageSimulation.mode === "phase"
-        ? buildAgeEstimateFromPhase(ageSimulation.phase)
-        : buildAgeEstimateFromActualAge(ageSimulation.value, ageSimulation.unit)
-      : null,
-    [ageSimulation.active, ageSimulation.mode, ageSimulation.phase, ageSimulation.unit, ageSimulation.value, ageSimulationAvailable]
-  );
-  const effectiveAgeEstimate = simulatedAgeEstimate || toothAgeEstimate;
+  // Teeth counts still inform coaching/song matching, without age-themed UI.
+  const effectiveAgeEstimate = toothAgeEstimate;
   const detectedBrusherProfile = useMemo(
     () => buildLocalizedBrusherProfile(t, totalTeeth, effectiveAgeEstimate),
     [effectiveAgeEstimate, t, totalTeeth]
-  );
-  const actualBrusherProfile = useMemo(
-    () => buildLocalizedBrusherProfile(t, totalTeeth, toothAgeEstimate),
-    [t, toothAgeEstimate, totalTeeth]
   );
   const ageUiProfile = useMemo(
     () => buildAgeUiProfile(t, effectiveAgeEstimate, {
       stageLabel: detectedBrusherProfile.label,
       ageText: formatAgeDescription(t, effectiveAgeEstimate),
-      simulated: ageSimulation.active,
-      overlayTheme: overlayThemeChoice
+      simulated: false,
+      overlayTheme: OVERLAY_THEME_AUTO
     }),
-    [ageSimulation.active, detectedBrusherProfile.label, effectiveAgeEstimate, overlayThemeChoice, t]
-  );
-  const overlayThemeOptions = useMemo(
-    () => getOverlayThemeOptions(ageUiProfile.phase),
-    [ageUiProfile.phase]
-  );
-  const simulationPreviewDashboard = useMemo(
-    () => ageSimulation.active ? buildMockProgressDashboard(effectiveAgeEstimate?.phase || "adult") : null,
-    [ageSimulation.active, effectiveAgeEstimate?.phase]
+    [detectedBrusherProfile.label, effectiveAgeEstimate, t]
   );
   const selectedBrushBpm = Number(selectedSong?.bpm || bpmData?.searchBpm || 120);
+  // The flossing prototype uses the existing brushing surfaces and timeline.
+  // Keep selections separate until the floss-specific surfaces are designed.
+  const activeGuideFocusModes = isFlossing ? flossFocusModes : hygienistFocusModes;
+  const enableGuideFocus = isFlossing || enableHygienistFocusExperience;
+  const sessionTotalSeconds = useMemo(() => {
+    const baseSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+    if (isFlossing) {
+      const segments = buildFlossingSegments(buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
+        brushingHand: sessionBrushingHand || brushingHand, brushType
+      }));
+      const timeline = buildBrushingSessionTimeline({
+        segments, secondsPerTooth: flossSecondsPerEdge, beatsPerMinute: selectedBrushBpm,
+        focusModes: buildFocusSurfaceModeMapFromSelector(flossFocusModes),
+        extendEnabled, flossing: true
+      });
+      return timeline.at(-1)?.endsAt || 0;
+    }
+    if (!extendEnabled || !enableGuideFocus) return baseSeconds;
+
+    const focusModes = buildFocusSurfaceModeMapFromSelector(activeGuideFocusModes);
+    if (!focusModes.size) return baseSeconds;
+
+    const segments = buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
+      brushingHand: sessionBrushingHand || brushingHand,
+      brushType
+    });
+    const timeline = buildBrushingSessionTimeline({
+      segments,
+      secondsPerTooth: Number(bpmData?.secondsPerTooth) || baseSeconds / Math.max(1, (values.top + values.bottom) * 2),
+      transitionBufferSeconds: Number(bpmData?.transitionBufferSeconds || 1),
+      baseDurationSeconds: baseSeconds,
+      beatsPerMinute: selectedBrushBpm,
+      focusModes,
+      extendEnabled: true
+    });
+    return Math.max(baseSeconds, timeline.at(-1)?.endsAt || baseSeconds);
+  }, [bpmData, brushDurationSeconds, brushType, brushingHand, enableGuideFocus, extendEnabled, activeGuideFocusModes, selectedBrushBpm, sessionBrushingHand, sessionStartSegmentKey, values.bottom, values.top, isFlossing, flossSecondsPerEdge, flossFocusModes]);
   const supportedLanguageOptions = useMemo(
     () => [
       { value: "en", label: t("settings.supportedLanguage.options.english") },
@@ -576,43 +509,25 @@ function App() {
 
     return supportedLanguageOptions.find((option) => option.value !== "en")?.value || "es";
   }, [i18n.resolvedLanguage, supportedLanguageOptions]);
-  const isReturningVisitor = compactRoutineRef.current;
-  const [isRoutineExpanded, setIsRoutineExpanded] = useState(!isReturningVisitor);
-  const hideRestoredReadyCue = device.isMobile && autoRestoredBrushView && (!brushControlCue || brushControlCue.kind === "ready");
-  const showCompactRoutine = isReturningVisitor && !isRoutineExpanded;
   const reinforcementPool = useMemo(
     () => buildReinforcementPool(effectiveAgeEstimate?.phase, totalTeeth, brushType),
     [effectiveAgeEstimate?.phase, brushType, totalTeeth]
   );
+  const completionBannerMessage = completionMessage || t("app.success", { duration: formatTime(Math.ceil(sessionTotalSeconds)) });
+
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
+    setHygienistFocusModes((currentModes) => buildHygienistFocusModeMap(values.top, values.bottom, currentModes));
+    setFlossFocusModes((currentModes) => buildHygienistFocusModeMap(values.top, values.bottom, currentModes));
+  }, [values.bottom, values.top]);
+
+  // Remove persisted preferences for the discontinued water-floss coaching feature.
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem("brushBeats.waterFlossing.settings.v1");
+    } catch {
+      // Storage restrictions must not interfere with brushing.
     }
-
-    const url = new URL(window.location.href);
-
-    if (ageSimulation.active) {
-      url.searchParams.set("simulateAge", "1");
-      url.searchParams.set("simAgeMode", ageSimulation.mode);
-      url.searchParams.set("simAgePhase", ageSimulation.phase);
-      url.searchParams.set("simAge", String(ageSimulation.value));
-      url.searchParams.set("simAgeUnit", ageSimulation.unit);
-    } else {
-      url.searchParams.delete("simulateAge");
-      url.searchParams.delete("simAgeMode");
-      url.searchParams.delete("simAgePhase");
-      url.searchParams.delete("simAge");
-      url.searchParams.delete("simAgeUnit");
-    }
-
-    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [ageSimulation.active, ageSimulation.mode, ageSimulation.phase, ageSimulation.unit, ageSimulation.value]);
-
-  const ageGroupCount = getAgeMessageGroupCount();
-  const completionBannerMessage = useMemo(
-    () => buildCompletionCelebrationMessage(t, completionMessage || t("app.success", { duration: formatTime(Number(bpmData?.totalBrushingSeconds || brushDurationSeconds)) }), recentUnlockedAchievements, progressDashboard),
-    [bpmData?.totalBrushingSeconds, brushDurationSeconds, completionMessage, progressDashboard, recentUnlockedAchievements, t]
-  );
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -702,8 +617,8 @@ function App() {
 
     if (!device.isMobile && appView === "workshop") {
       url.searchParams.set("mode", "workshop");
-    } else if (appView === "history") {
-      url.searchParams.set("mode", "history");
+    } else if (appView === "history" || appView === "artists") {
+      url.searchParams.set("mode", appView);
     } else {
       url.searchParams.delete("mode");
     }
@@ -712,18 +627,36 @@ function App() {
   }, [appView, device.isMobile]);
 
   useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    if (appView === "story" || appView === "history" || appView === "artists" || (appView === "workshop" && !device.isMobile)) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, [appView, device.isMobile]);
+
+  useEffect(() => {
+    if (!storageToggleNotice) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setStorageToggleNotice("");
+    }, 7000);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [storageToggleNotice]);
+
+  useEffect(() => {
     setLanguageFallbackState(getLanguageFallbackInfo());
   }, [i18n.language, i18n.resolvedLanguage]);
 
   useEffect(() => {
     playbackSecondsRef.current = playbackSeconds;
   }, [playbackSeconds]);
-
-  useEffect(() => {
-    if (isReturningVisitor && workflowStep === "brush") {
-      setIsRoutineExpanded(false);
-    }
-  }, [isReturningVisitor, workflowStep]);
 
   function applySavedSession(session) {
     if (!session) {
@@ -737,6 +670,7 @@ function App() {
     const nextFilters = session.filters && Number.isFinite(Number(session.filters.tolerance))
       ? session.filters
       : createInitialSongPreferences(nextValues.top + nextValues.bottom);
+    const nextFocusModes = normalizeHygienistFocusModesForValues(session.hygienistFocusModes, nextValues);
 
     setValues(nextValues);
     setSongFilters(nextFilters);
@@ -744,8 +678,62 @@ function App() {
     setKeyword(session.keyword || "");
     setBrushingHand(session.brushingHand || "right");
     setBrushType(session.brushType || "manual");
+    const nextRotatingStartEnabled = Boolean(session.rotatingStartEnabled);
+    const nextRotatingStartIndex = clampValue(Math.floor(Number(session.rotatingStartIndex) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1);
+    setRotatingStartEnabled(nextRotatingStartEnabled);
+    setRotatingStartIndex(nextRotatingStartIndex);
+    // Earlier releases saved Extend as false before the default was introduced.
+    // Migrate those profiles once; preserve explicit off choices thereafter.
+    setExtendEnabled(session.extendPreferenceVersion === 2 ? Boolean(session.extendEnabled) : true);
+    setBrainChallengeEnabled(Boolean(session.brainChallengeEnabled));
+    setBrainChallengeNextHand(session.brainChallengeNextHand === "left" ? "left" : "right");
+    setSessionBrushingHand(null);
+    lastRotatingPersistedRef.current = { enabled: nextRotatingStartEnabled, index: nextRotatingStartIndex };
     setOverlayThemeChoice(session.overlayTheme || OVERLAY_THEME_AUTO);
     setBrushDurationSeconds(session.brushDurationSeconds || DEFAULT_BRUSH_DURATION_SECONDS);
+    setFlossSecondsPerEdge(normalizeFlossEdgeSeconds(session.flossSecondsPerEdge));
+    setHygienistFocusModes(nextFocusModes);
+  }
+
+  function handleHygienistFocusModesChange(nextModes) {
+    const normalizedModes = normalizeHygienistFocusModesForValues(nextModes, values);
+    setHygienistFocusModes(normalizedModes);
+
+    // Persist during the user interaction, not just in a later React effect.
+    // A quick page refresh must not lose freshly selected extra-care teeth.
+    if (storageConsent === "granted") {
+      saveStoredPreferences({
+        ...(loadStoredPreferences() || {}),
+        values,
+        filters: songFilters,
+        keyword,
+        brushingHand,
+        brushType,
+        rotatingStartEnabled,
+        rotatingStartIndex,
+        extendEnabled,
+        extendPreferenceVersion: 2,
+        brainChallengeEnabled,
+        brainChallengeNextHand,
+        overlayTheme: overlayThemeChoice,
+        hygienistFocusModes: normalizedModes,
+        brushDurationSeconds,
+        flossSecondsPerEdge,
+        userId: activeHouseholdUser?.userId || null,
+        savedAt: Date.now()
+      });
+    }
+  }
+
+  function handleRotatingStartEnabledChange(nextEnabled) {
+    setRotatingStartEnabled(Boolean(nextEnabled));
+
+    if (storageConsent !== "granted") {
+      setRotatingStartPersistStatus("storage-off");
+      return;
+    }
+
+    setRotatingStartPersistStatus("saving");
   }
 
   useEffect(() => {
@@ -753,6 +741,12 @@ function App() {
       initializeAnalytics();
     }
   }, [analyticsConsent]);
+
+  useEffect(() => {
+    if (analyticsConsent === "granted") {
+      trackEvent("workflow_step_view", { step: workflowStep });
+    }
+  }, [workflowStep, analyticsConsent]);
 
   function handleAcceptAnalytics() {
     const nextStatus = setAnalyticsConsent(true);
@@ -791,12 +785,12 @@ function App() {
 
         const scopedState = dbStatus.ready && persistedState.activeUser?.userId
           ? await getUserScopedState(persistedState.activeUser.userId, {
-              defaults: persistedState.userDefaults || persistedState.preferences,
+              defaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
               lastSession: persistedState.lastSession,
               favoriteSongs: persistedState.favoriteSongs || []
             })
           : {
-              defaults: persistedState.userDefaults || persistedState.preferences,
+              defaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
               lastSession: persistedState.lastSession,
               favoriteSongs: persistedState.favoriteSongs || []
             };
@@ -848,7 +842,7 @@ function App() {
                 household: persistedState.household,
                 activeUser: persistedState.activeUser,
                 onboardingDraft: persistedState.onboardingDraft,
-                userDefaults: persistedState.userDefaults || persistedState.preferences,
+                userDefaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
                 migrationState: persistedState.migrationState
               })
             : null
@@ -1059,24 +1053,47 @@ function App() {
     })().catch((trackingError) => {
       setError(trackingError?.message || t("app.householdSetup.saveFailed"));
     });
-  }, [activeHouseholdUser?.userId, toothAgeEstimate?.phase, dbStatus.ready, householdOnboardingState?.completedAt, householdProfile?.householdId, progressDashboardFilters, storageConsent, t, values.bottom, values.top]);
+  }, [activeHouseholdUser?.userId, toothAgeEstimate?.phase, dbStatus.ready, householdOnboardingState?.completedAt, householdProfile?.goalSettings, householdProfile?.householdId, householdProfile?.rewardSettings, progressDashboardFilters, storageConsent, t, values.bottom, values.top]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !preferencesHydratedRef.current) {
+      setRotatingStartPersistStatus(storageConsent === "granted" ? "idle" : "storage-off");
       return;
     }
 
-    saveStoredPreferences({
+    const rotatingChanged =
+      lastRotatingPersistedRef.current.enabled !== rotatingStartEnabled ||
+      lastRotatingPersistedRef.current.index !== rotatingStartIndex;
+
+    const saved = saveStoredPreferences({
       values,
       filters: songFilters,
       keyword,
       brushingHand,
       brushType,
+      rotatingStartEnabled,
+      rotatingStartIndex,
+      extendEnabled,
+      extendPreferenceVersion: 2,
+      brainChallengeEnabled,
+      brainChallengeNextHand,
       overlayTheme: overlayThemeChoice,
+      hygienistFocusModes,
       brushDurationSeconds,
+      flossSecondsPerEdge,
+      userId: activeHouseholdUser?.userId || null,
       savedAt: Date.now()
     });
-  }, [brushDurationSeconds, brushingHand, brushType, keyword, overlayThemeChoice, songFilters, storageConsent, values]);
+
+    if (rotatingChanged) {
+      if (saved) {
+        lastRotatingPersistedRef.current = { enabled: rotatingStartEnabled, index: rotatingStartIndex };
+        setRotatingStartPersistStatus("saved");
+      } else {
+        setRotatingStartPersistStatus("error");
+      }
+    }
+  }, [brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -1089,11 +1106,19 @@ function App() {
       keyword,
       brushingHand,
       brushType,
+      rotatingStartEnabled,
+      rotatingStartIndex,
+      extendEnabled,
+      extendPreferenceVersion: 2,
+      brainChallengeEnabled,
+      brainChallengeNextHand,
       overlayTheme: overlayThemeChoice,
+      hygienistFocusModes,
       brushDurationSeconds,
+      flossSecondsPerEdge,
       savedAt: Date.now()
     });
-  }, [activeHouseholdUser?.userId, brushDurationSeconds, brushingHand, brushType, dbStatus.ready, keyword, overlayThemeChoice, songFilters, storageConsent, values]);
+  }, [activeHouseholdUser?.userId, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -1117,8 +1142,10 @@ function App() {
     }
 
     repeatSessionBootstrapRef.current = true;
-    applySavedSession(lastSession);
-    setWorkflowStep("brush");
+    // Preferences are already hydrated (from defaults, or the last session
+    // when no defaults exist). Resuming music must not replace fresh overlays
+    // with stale tooth modes from a previously saved brushing session.
+    setWorkflowStep("floss");
     setAutoRestoredBrushView(true);
     setSelectedSong(lastSession.song);
     setError("");
@@ -1133,7 +1160,7 @@ function App() {
   }, [lastSession, storageConsent]);
 
   useEffect(() => {
-    if (brushingPhase !== "complete" || storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !householdProfile?.householdId) {
+    if (sessionActivityRef.current === "floss" || brushingPhase !== "complete" || storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !householdProfile?.householdId) {
       return;
     }
 
@@ -1152,7 +1179,7 @@ function App() {
         startedAt: sessionStartedAtRef.current || new Date(Date.now() - Math.round(brushingMusicElapsedSeconds * 1000)).toISOString(),
         completedAt: new Date().toISOString(),
         durationSeconds: Math.max(0, Math.round(brushingMusicElapsedSeconds)),
-        targetDurationSeconds: Number(bpmData?.totalBrushingSeconds || brushDurationSeconds),
+        targetDurationSeconds: Math.ceil(sessionTotalSeconds),
         songTitle: selectedSong?.title || null,
         artistName: selectedSong?.artist || null,
         bpmUsed: Number(selectedSong?.bpm || bpmData?.searchBpm || 0),
@@ -1180,16 +1207,20 @@ function App() {
     })().catch((sessionError) => {
       setError(sessionError?.message || t("app.householdSetup.saveFailed"));
     });
-  }, [activeHouseholdUser?.userId, bpmData?.searchBpm, bpmData?.totalBrushingSeconds, brushDurationSeconds, brushingMusicElapsedSeconds, brushingPhase, dbStatus.ready, householdProfile?.householdId, progressDashboardFilters, selectedSong?.artist, selectedSong?.bpm, selectedSong?.title, storageConsent, t, toothAgeEstimate?.phase, values.bottom, values.top]);
+  }, [activeHouseholdUser?.userId, bpmData?.searchBpm, bpmData?.totalBrushingSeconds, brushDurationSeconds, brushType, brushingMusicElapsedSeconds, brushingPhase, sessionTotalSeconds, dbStatus.ready, householdProfile?.goalSettings, householdProfile?.householdId, householdProfile?.rewardSettings, progressDashboardFilters, selectedSong?.artist, selectedSong?.bpm, selectedSong?.title, storageConsent, t, toothAgeEstimate?.phase, values.bottom, values.top]);
 
   async function handleAllowStorage() {
     const nextStatus = setStorageConsent(true);
+    if (nextStatus !== "granted" || getStorageConsentStatus() !== "granted") {
+      throw new Error("This browser is blocking local storage. Check site storage permissions and try again.");
+    }
+
     setStorageConsentState(nextStatus);
     setStorageBannerDismissed(false);
     setStorageBannerDismissedState(false);
 
     if (!dbStatus.ready) {
-      return;
+      return "fallback";
     }
 
     try {
@@ -1198,16 +1229,35 @@ function App() {
         window.__brushbeatsMigrationStatus = migrationStatus;
         window.dispatchEvent(new CustomEvent("brushbeats:migration-status", { detail: migrationStatus }));
       }
+      if (migrationStatus?.kind === "migration-failed") {
+        setError(migrationStatus.error || t("app.migration.failedLegacyStorage"));
+        return "fallback";
+      }
       setPersistedStateRevision((current) => current + 1);
       setError("");
+      return "database";
     } catch (setupError) {
       setError(setupError?.message || t("app.migration.failedLegacyStorage"));
+      return "fallback";
     }
   }
 
   async function handleDeclineStorage() {
     const nextStatus = setStorageConsent(false);
     setStorageConsentState(nextStatus);
+    setRoutineReminders({});
+    setCompletedReminder(null);
+    try {
+      window.localStorage.removeItem(reminderStorageKey);
+    } catch {
+      // Browser storage may be unavailable.
+    }
+    try {
+      window.localStorage.removeItem("brushbeats_floss_brushing_template_focus_v2");
+      window.localStorage.removeItem("brushbeats_floss_focus_v1");
+    } catch {
+      // Browser storage may be unavailable.
+    }
     clearStoredPreferences();
     clearLastSession();
     clearFavoriteSongs();
@@ -1235,6 +1285,46 @@ function App() {
   function handleDismissStorageBanner() {
     setStorageBannerDismissed(true);
     setStorageBannerDismissedState(true);
+  }
+
+  async function handleConfirmStorageToggle() {
+    try {
+      if (storageToggleRequest === "enable") {
+        const storageMode = await handleAllowStorage();
+        setStorageToggleNotice(storageMode === "database"
+          ? "Device storage enabled. Your preferences and brushing sessions can now be saved locally."
+          : "Storage permission enabled, but the household database is unavailable. Brushing history may not be saved.");
+      } else if (storageToggleRequest === "disable") {
+        await handleDeclineStorage();
+        setStorageToggleNotice("Session storage disabled: saved preferences, last session, and favorites were cleared on this device.");
+      }
+    } catch (toggleError) {
+      setStorageToggleNotice(toggleError?.message || "Device storage could not be enabled.");
+      setError(toggleError?.message || "Device storage could not be enabled.");
+    } finally {
+      setStorageToggleRequest(null);
+    }
+  }
+
+  async function handleRetryLocalDatabase() {
+    const retry = typeof window !== "undefined" ? window.__brushbeatsRetryLocalDatabase : null;
+    if (typeof retry !== "function") {
+      setError("The database retry is unavailable in this version. Reload Brush Beats Dev.");
+      return;
+    }
+
+    setDbRetrying(true);
+    try {
+      await retry();
+    } catch (retryError) {
+      setError(retryError?.message || "The household database could not be reopened.");
+    } finally {
+      setDbRetrying(false);
+    }
+  }
+
+  function handleCancelStorageToggle() {
+    setStorageToggleRequest(null);
   }
 
   function handleHouseholdSetupDraftChange(field, value) {
@@ -1338,6 +1428,9 @@ function App() {
             keyword,
             brushingHand,
             brushType,
+            rotatingStartEnabled,
+            rotatingStartIndex,
+            hygienistFocusModes,
             brushDurationSeconds
           },
           migrationState: persistedMigrationState
@@ -1473,7 +1566,7 @@ function App() {
         loadHouseholdOverview(householdProfile.householdId),
         management.household.activeUserId
           ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, overlayTheme: overlayThemeChoice, brushDurationSeconds },
+              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
               lastSession,
               favoriteSongs
             })
@@ -1535,7 +1628,7 @@ function App() {
         loadHouseholdOverview(householdProfile.householdId),
         management?.household?.activeUserId
           ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, overlayTheme: overlayThemeChoice, brushDurationSeconds },
+              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
               lastSession,
               favoriteSongs
             })
@@ -1566,57 +1659,6 @@ function App() {
     }
   }
 
-  async function handleLogRoutineActivity(sessionType) {
-    if (!storageConsent || storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !householdProfile?.householdId) {
-      return;
-    }
-
-    const durationByType = {
-      flossing: 90,
-      "water-picking": 60
-    };
-
-    try {
-      const now = new Date().toISOString();
-      const durationSeconds = durationByType[sessionType] || 60;
-      const createdSession = await createBrushingSession({
-        userId: activeHouseholdUser.userId,
-        householdId: householdProfile.householdId,
-        sessionType,
-        startedAt: now,
-        completedAt: now,
-        durationSeconds,
-        targetDurationSeconds: durationSeconds,
-        topTeethCount: Number(values.top || 0),
-        bottomTeethCount: Number(values.bottom || 0),
-        totalTeethCount: Number(values.top || 0) + Number(values.bottom || 0),
-        performanceRating: "complete",
-        completed: true,
-        source: "phase3-quick-log"
-      });
-      const unlockedAchievements = await awardAchievementsForUser(activeHouseholdUser.userId, householdProfile.householdId, {
-        relatedSessionId: createdSession.sessionId,
-        sourceEventType: sessionType,
-        sourceEventId: createdSession.sessionId,
-        sourceEventAt: createdSession.completedAt,
-        sourceContext: {
-          sessionType,
-          brushType,
-          toothStage: toothAgeEstimate?.phase || "unknown"
-        }
-      });
-      if (unlockedAchievements.length > 0) {
-        setRecentUnlockedAchievements(unlockedAchievements);
-      }
-      setProgressDashboard(await loadUserProgressDashboard(activeHouseholdUser.userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings));
-      setPersistedStateRevision((current) => current + 1);
-      trackEvent("phase3_activity_logged", { session_type: sessionType });
-      setError("");
-    } catch (activityError) {
-      setError(activityError?.message || t("app.householdSetup.saveFailed"));
-    }
-  }
-
   async function handleSwitchHouseholdUser(userId) {
     if (!dbStatus.ready || !householdProfile?.householdId || !userId || userId === activeHouseholdUser?.userId) {
       return;
@@ -1632,6 +1674,9 @@ function App() {
             keyword,
             brushingHand,
             brushType,
+            rotatingStartEnabled,
+            rotatingStartIndex,
+            hygienistFocusModes,
             brushDurationSeconds
           },
           lastSession,
@@ -1660,10 +1705,7 @@ function App() {
       setQueuedStoredSongKey("");
   loggedCompletedSessionRef.current = null;
       setWorkflowStep("teeth");
-      trackEvent("phase3_active_user_switched", {
-        household_id: householdProfile.householdId,
-        user_id: userId
-      });
+      trackEvent("phase3_active_user_switched");
     } catch (switchError) {
       setError(switchError?.message || t("app.householdSetup.saveFailed"));
     }
@@ -1675,11 +1717,7 @@ function App() {
     }
 
     await handleSelectSong(song, source);
-    trackEvent("stored_song_queued", {
-      source,
-      title: song.title,
-      artist: song.artist
-    });
+    trackEvent("stored_song_queued", { source });
   }
 
   function handleToggleFavoriteSong(song) {
@@ -1712,9 +1750,21 @@ function App() {
     setActiveModal(null);
   }
 
+  function prepareNextSessionStartSegment() {
+    if (rotatingStartEnabled) {
+      const safeIndex = clampValue(Math.floor(Number(rotatingStartIndex) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1);
+      const nextStartSegmentKey = ROTATING_START_SEGMENT_SEQUENCE[safeIndex];
+      setSessionStartSegmentKey(nextStartSegmentKey);
+      setRotatingStartIndex((safeIndex + 1) % ROTATING_START_SEGMENT_SEQUENCE.length);
+      return;
+    }
+
+    setSessionStartSegmentKey(null);
+  }
+
   function beginBrushingCountdown() {
-    const totalSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
-    const startDelayMs = START_DELAY_SECONDS * 1000;
+    const totalSeconds = sessionTotalSeconds;
+    const startDelayMs = (sessionStartSegmentKey ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS) * 1000;
     countdownDeadlineRef.current = Date.now() + startDelayMs;
     setCountdownRemainingMs(startDelayMs);
     setTimer({ running: false, remaining: totalSeconds });
@@ -1795,12 +1845,8 @@ function App() {
         restoredSession.brushDurationSeconds === brushDurationSeconds;
 
       if (!restoredMatches) {
-        return () => {
-          cancelled = true;
-        };
-      }
-
-      if (restoredSession.bpmSnapshot) {
+        restoredSessionRef.current = null;
+      } else if (restoredSession.bpmSnapshot) {
         setBpmData(restoredSession.bpmSnapshot);
         restoredSessionRef.current = null;
         return () => {
@@ -1817,14 +1863,14 @@ function App() {
       };
     }
 
-    async function loadBpm() {
+    function loadBpm() {
       try {
         setLoading((prev) => ({ ...prev, bpm: true }));
-        const data = await getBpm({ ...values, duration: brushDurationSeconds });
+        const data = calculateBpm({ ...values, totalBrushingSeconds: brushDurationSeconds });
 
         if (!cancelled) {
           setBpmData(data);
-          trackEvent("bpm_calculated", { top_teeth: values.top, bottom_teeth: values.bottom, search_bpm: data.searchBpm });
+          trackEvent("bpm_calculated");
           setError("");
         }
       } catch (err) {
@@ -1849,7 +1895,7 @@ function App() {
       return;
     }
 
-    const nextSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+    const nextSeconds = Math.ceil(sessionTotalSeconds);
     setTimer((prev) => {
       if (prev.remaining === nextSeconds && prev.running === false) {
         return prev;
@@ -1857,7 +1903,7 @@ function App() {
 
       return { running: false, remaining: nextSeconds };
     });
-  }, [bpmData?.totalBrushingSeconds, brushDurationSeconds, brushingPhase, timer.running]);
+  }, [brushingPhase, sessionTotalSeconds, timer.running]);
 
   useEffect(() => {
     if (brushingPhase !== "countdown") {
@@ -1865,28 +1911,24 @@ function App() {
     }
 
     if (countdownRemainingMs <= 0) {
-      const totalSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+      const totalSeconds = sessionTotalSeconds;
       countdownDeadlineRef.current = null;
       setCountdownRemainingMs(0);
       setTimer({ running: true, remaining: totalSeconds });
       setBrushingPhase("running");
       lastPlaybackTickRef.current = playbackSecondsRef.current;
-      if (playOnCountdownEndRef.current) {
-        playOnCountdownEndRef.current = false;
-        issuePlayerCommand("play");
-      }
       return;
     }
 
     const intervalId = window.setInterval(() => {
       const remaining = Math.max(0, (countdownDeadlineRef.current || 0) - Date.now());
-      setCountdownRemainingMs((previous) => (Math.abs(previous - remaining) < 20 ? previous : remaining));
+      setCountdownRemainingMs((previous) => (remaining > 0 && Math.abs(previous - remaining) < 20 ? previous : remaining));
     }, 100);
 
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [bpmData?.totalBrushingSeconds, brushDurationSeconds, brushingPhase, countdownRemainingMs]);
+  }, [brushingPhase, countdownRemainingMs, sessionTotalSeconds]);
 
   useEffect(() => {
     if (!bpmData?.searchBpm || (workflowStep !== "music" && brushingPhase !== "running")) {
@@ -1964,66 +2006,6 @@ function App() {
     };
   }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, geoCountry?.countryCode, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep]);
 
-  function handleSimulationChange(field, value) {
-    setAgeSimulation((current) => {
-      if (field === "mode") {
-        return {
-          ...current,
-          mode: value === "phase" ? "phase" : "exact"
-        };
-      }
-
-      if (field === "phase") {
-        return {
-          ...current,
-          phase: ["infant", "toddler", "primary", "mixed", "adult"].includes(value)
-            ? value
-            : current.phase,
-          mode: "phase"
-        };
-      }
-
-      if (field === "unit") {
-        return {
-          ...current,
-          mode: "exact",
-          unit: value === "months" ? "months" : "years"
-        };
-      }
-
-      return {
-        ...current,
-        mode: "exact",
-        value: Number.isFinite(Number(value)) ? Number(value) : current.value
-      };
-    });
-  }
-
-  function handleSimulationToggle(active) {
-    setAgeSimulation((current) => ({
-      ...current,
-      active: Boolean(active)
-    }));
-
-    if (active) {
-      setShowAgeExperienceLab(true);
-    }
-  }
-
-  function handleSimulationReset() {
-    setAgeSimulation(DEFAULT_AGE_SIMULATION);
-  }
-
-  function handleOverlayThemeChange(value) {
-    setOverlayThemeChoice(value || OVERLAY_THEME_AUTO);
-  }
-
-  function handleToggleAgeExperienceLab() {
-    setAppView("brush");
-    setWorkflowStep("teeth");
-    setShowAgeExperienceLab((current) => !current);
-  }
-
   function updateDraftSongFilter(key, value) {
     setDraftSongFilters((prev) => ({ ...prev, [key]: value }));
   }
@@ -2044,16 +2026,25 @@ function App() {
     });
   }
 
+  const advanceAfterGuideCompletion = useEffectEvent((activity) => {
+    const nextStep = getNextGuideStepAfterCompletion(activity, workflowStep);
+    if (!nextStep) return false;
+    navigateWorkflowStep(nextStep);
+    setShowFlossingHandoff(true);
+    return true;
+  });
+
   useEffect(() => {
     if (!timer.running || brushingPhase !== "running") {
       return;
     }
 
-    const totalSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
-    const remaining = Math.max(0, totalSeconds - Math.floor(brushingMusicElapsedSeconds));
+    const totalSeconds = sessionTotalSeconds;
+    const completed = brushingMusicElapsedSeconds >= totalSeconds - 0.000001;
+    const remaining = completed ? 0 : Math.max(1, Math.ceil(totalSeconds - brushingMusicElapsedSeconds));
 
     setTimer((prev) => {
-      const nextRunning = remaining > 0;
+      const nextRunning = !completed;
       if (prev.remaining === remaining && prev.running === nextRunning) {
         return prev;
       }
@@ -2062,10 +2053,16 @@ function App() {
     });
 
     if (remaining <= 0) {
-      trackEvent("brushing_completed");
+      const activity = sessionActivityRef.current;
+      trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
+      if (advanceAfterGuideCompletion(activity)) return;
+      setCompletedReminder({
+        profileKey: reminderProfileKey,
+        messages: getRoutineReminderMessages(routineReminder, activity, new Date())
+      });
       setBrushingPhase("complete");
     }
-  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, bpmData?.totalBrushingSeconds, brushDurationSeconds]);
+  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder]);
 
   function issuePlayerCommand(type) {
     setPlayerCommand((previous) => ({ type, nonce: previous.nonce + 1 }));
@@ -2107,7 +2104,7 @@ function App() {
   }
 
   async function handleSelectSong(song, source = "generated") {
-    trackEvent("song_selected", { title: song.title, artist: song.artist, source });
+    trackEvent("song_selected", { source });
     setAutoRestoredBrushView(false);
     setQueuedStoredSongKey(source === "favorites" || source === "lastSession" ? toSongKey(song) : "");
     setSongsDebugInfo((previous) => ({
@@ -2123,25 +2120,97 @@ function App() {
       addFavoriteSong(song);
       setFavoriteSongs((current) => [{ ...song, savedAt: Date.now() }, ...current.filter((item) => toSongKey(item) !== toSongKey(song))].slice(0, 25));
     }
+    // Navigate to step 3 immediately so the user sees the flossing page
+    // while the YouTube lookup runs in the background.
+    setAppView("brush");
+    setWorkflowStep("floss");
     return handleSelectSongWithOptions(song, { autoplay: false, source });
   }
 
+  const preloadSharedYoutubeVideo = useCallback((videoId, videoTitle = "Artist Spotlight Video", source = "shared-video-id") => {
+    const safeVideoId = normalizeYoutubeVideoId(videoId);
+    const embedUrl = buildYoutubeEmbedUrl(safeVideoId);
+
+    if (!safeVideoId || !embedUrl) {
+      return false;
+    }
+
+    const normalizedTitle = String(videoTitle || "").trim() || "Artist Spotlight Video";
+    const artistLabel = activeHouseholdUser?.name
+      ? `${activeHouseholdUser.name} spotlight`
+      : "YouTube creator";
+
+    setAppView("brush");
+    setWorkflowStep("floss");
+    setAutoRestoredBrushView(false);
+    setQueuedStoredSongKey("");
+    queuedSongRef.current = null;
+    setQueuedSongPreview(null);
+
+    setSelectedSong({
+      title: normalizedTitle,
+      artist: artistLabel,
+      bpm: Number(bpmData?.searchBpm || 120)
+    });
+    setPlayerData({
+      videoId: safeVideoId,
+      embedUrl,
+      title: normalizedTitle,
+      channelTitle: "Shared YouTube Link"
+    });
+    setSongsDebugInfo((previous) => ({
+      ...(previous || {}),
+      selectionSource: source,
+      selectedTitle: normalizedTitle,
+      selectedArtist: artistLabel,
+      youtubeMatchedTitle: normalizedTitle,
+      youtubeMatchedChannel: "Shared YouTube Link",
+      youtubeQueryMode: "direct-video-id"
+    }));
+    setError("");
+    return true;
+  }, [activeHouseholdUser?.name, bpmData?.searchBpm]);
+
   useEffect(() => {
-    if (workflowStep !== "brush" || !selectedSong) {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const rawVideoId = params.get("videoId") || params.get("yt") || params.get("v");
+    const sharedVideoId = normalizeYoutubeVideoId(rawVideoId);
+    if (!sharedVideoId || appliedSharedVideoRef.current === sharedVideoId) {
+      return;
+    }
+
+    const sharedTitle = params.get("videoTitle") || params.get("title") || "Artist Spotlight Video";
+    const applied = preloadSharedYoutubeVideo(sharedVideoId, sharedTitle, "shared-link");
+    if (applied) {
+      appliedSharedVideoRef.current = sharedVideoId;
+    }
+  }, [activeHouseholdUser?.name, bpmData?.searchBpm, preloadSharedYoutubeVideo]);
+
+  function handlePreviewArtistVideo({ videoId, title }) {
+    preloadSharedYoutubeVideo(videoId, title, "artist-page-preview");
+  }
+
+  useEffect(() => {
+    if (!isGuideStep || !selectedSong) {
       return;
     }
 
     window.requestAnimationFrame(() => {
       brushMapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-  }, [selectedSong, workflowStep]);
+  }, [selectedSong, workflowStep, isGuideStep]);
 
   async function handleSelectSongWithOptions(song, options = { autoplay: false, source: "generated" }) {
     const lookupId = latestVideoLookupRef.current + 1;
     latestVideoLookupRef.current = lookupId;
     setSelectedSong(song);
     setSongDurationSeconds(0);
-    // Keep old playerData visible while loading new video
+    // Don't show the previous song's video while locating this song.
+    setPlayerData(null);
     if (!loading.player) {
       setLoading((prev) => ({ ...prev, player: true }));
     }
@@ -2156,6 +2225,15 @@ function App() {
         return null;
       }
 
+      const playableVideoId = parsePlayerVideoId(video);
+      if (!playableVideoId) {
+        const playbackWarning = video?.warning === "YOUTUBE_API_KEY is not configured."
+          ? "YouTube video search is not configured on this server. Add YOUTUBE_API_KEY in Render to enable music videos."
+          : "No playable YouTube video was found for this song. Return to Music and queue another track.";
+        setPlayerData({ playbackWarning });
+        setError("");
+        return null;
+      }
       setPlayerData(video);
       setSongsDebugInfo((previous) => ({
         ...(previous || {}),
@@ -2167,9 +2245,8 @@ function App() {
         youtubeQueryMode: "direct-title-artist"
       }));
 
-      // Move to step 3 only after we have a playable queue target.
-      setAppView("brush");
-      setWorkflowStep("brush");
+      // The caller already selected a guide tab. Do not override a tab
+      // the user chose while this asynchronous lookup was in flight.
 
       if (options.autoplay && video?.embedUrl) {
         setAutoplayToken((prev) => prev + 1);
@@ -2181,8 +2258,10 @@ function App() {
       if (lookupId !== latestVideoLookupRef.current) {
         return null;
       }
-      setError(err.message);
-      setPlayerData(null);
+      setError("");
+      setPlayerData({
+        playbackWarning: "YouTube video search failed. Check the backend connection or try another song."
+      });
       return null;
     } finally {
       if (lookupId === latestVideoLookupRef.current) {
@@ -2198,18 +2277,17 @@ function App() {
       return;
     }
 
-    if (!playerData?.embedUrl) {
-      setError(t("brushing.errors.needsPlayback"));
+    if (!parsePlayerVideoId(playerData)) {
+      setError(playerData?.playbackWarning || t("brushing.errors.needsPlayback"));
       return;
     }
 
-    const totalSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+    const totalSeconds = sessionTotalSeconds;
     const shouldResume = Boolean(options.resumeFromPause);
     const shouldRestartVideo = Boolean(options.restartVideo);
-    const hasPendingCountdown = countdownRemainingMs > 0;
 
     if (shouldResume) {
-      if (hasPendingCountdown) {
+      if (countdownRemainingMs > 0) {
         countdownDeadlineRef.current = Date.now() + countdownRemainingMs;
         setBrushingPhase("countdown");
       } else {
@@ -2218,32 +2296,34 @@ function App() {
         setBrushingPhase("running");
       }
     } else {
+      sessionActivityRef.current = isFlossing ? "floss" : "brush";
+      setShowFlossingHandoff(false);
+      setCompletedReminder(null);
+      prepareNextSessionStartSegment();
+      if (brainChallengeEnabled) {
+        const challengeHand = brainChallengeNextHand === "left" ? "left" : "right";
+        setSessionBrushingHand(challengeHand);
+        setBrainChallengeNextHand(challengeHand === "right" ? "left" : "right");
+      } else {
+        setSessionBrushingHand(null);
+      }
       setBrushingMusicElapsedSeconds(0);
       setPlaybackSeconds(shouldRestartVideo ? 0 : playbackSeconds);
       lastPlaybackTickRef.current = shouldRestartVideo ? 0 : playbackSeconds;
       setTimer({ running: false, remaining: totalSeconds });
-
-      if ((shouldRestartVideo ? 0 : playbackSeconds) > 0) {
-        beginBrushingCountdown();
-      } else {
-        setBrushingPhase("awaitingPlayback");
-      }
+      setBrushingPhase("awaitingPlayback");
     }
 
     if (shouldResume) {
-      if (!hasPendingCountdown || !playOnCountdownEndRef.current) {
-        issuePlayerCommand("play");
-      }
+      issuePlayerCommand("play");
     } else if (shouldRestartVideo) {
-      playOnCountdownEndRef.current = false;
       issuePlayerCommand("restart");
     } else {
-      playOnCountdownEndRef.current = false;
       issuePlayerCommand("play");
     }
 
     if (shouldResume) {
-      trackEvent("brushing_resumed", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, remaining_seconds: timer.remaining });
+      trackEvent("brushing_resumed", { remaining_seconds: timer.remaining });
       setError("");
       return;
     }
@@ -2256,10 +2336,12 @@ function App() {
 
     const queuedSong = queueNextGeneratedSong(selectedSong);
     if (queuedSong) {
-      trackEvent("song_auto_queued", { title: queuedSong.title, artist: queuedSong.artist, trigger: "start_brushing" });
+      trackEvent("song_auto_queued", { trigger: "start_brushing" });
     }
 
     if (storageConsent === "granted" && selectedSong?.title && selectedSong?.artist) {
+      // Save the selected music for the next visit, not as a completed brushing record.
+      repeatSessionBootstrapRef.current = true;
       const sessionToSave = {
         song: {
           title: selectedSong.title,
@@ -2278,7 +2360,15 @@ function App() {
         keyword,
         brushingHand,
         brushType,
+        rotatingStartEnabled,
+        rotatingStartIndex,
+        extendEnabled,
+        extendPreferenceVersion: 2,
+        brainChallengeEnabled,
+        brainChallengeNextHand,
+        hygienistFocusModes,
         brushDurationSeconds,
+        flossSecondsPerEdge,
         savedAt: Date.now()
       };
 
@@ -2288,15 +2378,23 @@ function App() {
         keyword,
         brushingHand,
         brushType,
+        rotatingStartEnabled,
+        rotatingStartIndex,
+        extendEnabled,
+        extendPreferenceVersion: 2,
+        brainChallengeEnabled,
+        brainChallengeNextHand,
         overlayTheme: overlayThemeChoice,
+        hygienistFocusModes,
         brushDurationSeconds,
+        flossSecondsPerEdge,
         savedAt: sessionToSave.savedAt
       });
       saveLastSession(sessionToSave);
       setLastSession(sessionToSave);
     }
 
-    trackEvent("brushing_started", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, duration_seconds: totalSeconds });
+    trackEvent(sessionActivityRef.current === "floss" ? "flossing_started" : "brushing_started", { duration_seconds: Math.ceil(totalSeconds), extend_enabled: extendEnabled });
     setError("");
   }
 
@@ -2316,9 +2414,10 @@ function App() {
   }
 
   function restartBrushing() {
-    const totalSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+    const totalSeconds = sessionTotalSeconds;
     const remainingSongSeconds = songDurationSeconds > 0 ? Math.max(0, songDurationSeconds - playbackSeconds) : null;
-    const needsSongRestart = typeof remainingSongSeconds === "number" && remainingSongSeconds < totalSeconds + START_DELAY_SECONDS;
+    const startDelaySeconds = rotatingStartEnabled ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS;
+    const needsSongRestart = remainingSongSeconds !== null && remainingSongSeconds < totalSeconds + startDelaySeconds;
     const confirmMessage = needsSongRestart
       ? t("brushing.resetConfirmRestartSuggested", {
           remaining: formatTime(Math.floor(remainingSongSeconds))
@@ -2331,13 +2430,17 @@ function App() {
       setPlaybackSeconds(0);
       lastPlaybackTickRef.current = 0;
     } else if (needsSongRestart) {
+      issuePlayerCommand("pause");
       setError(t("brushing.errors.songMayEndEarly", {
         remaining: formatTime(Math.floor(remainingSongSeconds))
       }));
+    } else {
+      issuePlayerCommand("pause");
     }
 
     setBrushingMusicElapsedSeconds(0);
     setCountdownRemainingMs(0);
+    setSessionStartSegmentKey(null);
     countdownDeadlineRef.current = null;
     playOnCountdownEndRef.current = false;
     sessionStartedAtRef.current = null;
@@ -2346,15 +2449,74 @@ function App() {
     setBrushingPhase("idle");
     queuedSongRef.current = null;
     setQueuedSongPreview(null);
-    trackEvent("brushing_reset", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, duration_seconds: totalSeconds });
+    trackEvent("brushing_reset", { duration_seconds: totalSeconds });
     if (!needsSongRestart || !resetBrushOnly) {
       setError("");
     }
   }
 
+  function navigateWorkflowStep(nextStep) {
+    if (nextStep === workflowStep) return;
+    setShowFlossingHandoff(false);
+    setReminderSettingsOpen(false);
+    // Switching away from a guide stops the shared prototype session so a
+    // flossing run cannot carry over into brushing or vice versa.
+    if (isGuideStep && brushingPhase !== "idle") {
+      issuePlayerCommand("pause");
+      setBrushingMusicElapsedSeconds(0);
+      setCountdownRemainingMs(0);
+      countdownDeadlineRef.current = null;
+      playOnCountdownEndRef.current = false;
+      setSessionStartSegmentKey(null);
+      setSessionBrushingHand(null);
+      setTimer({ running: false, remaining: sessionTotalSeconds });
+      setBrushingPhase("idle");
+      setCompletionMessage("");
+      queuedSongRef.current = null;
+      setQueuedSongPreview(null);
+    }
+    setWorkflowStep(nextStep);
+  }
+
+  function openRoutineReminderSettings() {
+    navigateWorkflowStep("teeth");
+    setReminderSettingsOpen(true);
+  }
+
+  function renderRoutineReminder() {
+    if (isFlossing) return null;
+    const messages = completedReminder?.profileKey === reminderProfileKey ? completedReminder.messages : [];
+    return (
+      <>
+        {messages.map((message, index) => (
+          <p key={index} className="routine-reminder-message"><strong>{message}</strong></p>
+        ))}
+        <button type="button" className="action-btn secondary" onClick={openRoutineReminderSettings}>
+          {normalizeRoutineReminders(routineReminder).length > 0
+            ? t("settings.routineReminder.edit", { defaultValue: "Edit reminders" })
+            : t("settings.routineReminder.setup", { defaultValue: "Set a reminder" })}
+        </button>
+      </>
+    );
+  }
+
   function handlePrimaryBrushAction() {
-    if (brushingPhase === "running" || brushingPhase === "awaitingPlayback") {
+    if (brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "awaitingPlayback") {
       pauseBrushing();
+      return;
+    }
+
+    if (brushingPhase === "complete") {
+      const totalSeconds = sessionTotalSeconds;
+      issuePlayerCommand("reset");
+      setPlaybackSeconds(0);
+      lastPlaybackTickRef.current = 0;
+      setBrushingMusicElapsedSeconds(0);
+      setCountdownRemainingMs(0);
+      countdownDeadlineRef.current = null;
+      setSessionStartSegmentKey(null);
+      setTimer({ running: false, remaining: totalSeconds });
+      setBrushingPhase("idle");
       return;
     }
 
@@ -2386,17 +2548,19 @@ function App() {
     setSongRefreshSeed((prev) => prev + 1);
   }
 
-  function handleSongEnded() {
-    if (brushingPhase !== "running" && brushingPhase !== "countdown") {
-      return;
+  function handleSongEnded(finalSeconds) {
+    if (brushingPhase !== "running" && brushingPhase !== "countdown" && brushingPhase !== "awaitingPlayback") {
+      return false;
+    }
+    if (brushingPhase === "running") {
+      const delta = finalSeconds - lastPlaybackTickRef.current;
+      const finalDelta = typeof lastPlaybackTickRef.current === "number" && delta > 0 && delta <= 5 ? delta : 0;
+      if (Number.isFinite(finalSeconds)) handlePlaybackTick(finalSeconds);
+      if (brushingMusicElapsedSeconds + finalDelta >= sessionTotalSeconds - 0.000001) return false;
     }
 
-    trackEvent("song_playback_finished_during_brushing", {
-      song_title: selectedSong?.title,
-      song_artist: selectedSong?.artist,
-      queued_title: queuedSongRef.current?.title,
-      queued_artist: queuedSongRef.current?.artist
-    });
+    trackEvent("song_playback_finished_during_brushing");
+    return true;
   }
 
   const subtitle = useMemo(() => {
@@ -2415,30 +2579,6 @@ function App() {
     });
   }, [bpmData, detectedBrusherProfile.description, detectedBrusherProfile.label, effectiveAgeEstimate, t]);
 
-  const phaseLabel = useMemo(() => {
-    if (brushingPhase === "running") {
-      return t("app.status.running");
-    }
-
-    if (brushingPhase === "awaitingPlayback") {
-      return t("app.status.awaitingPlayback");
-    }
-
-    if (brushingPhase === "paused") {
-      return t("app.status.paused");
-    }
-
-    if (brushingPhase === "countdown") {
-      return t("app.status.countdown");
-    }
-
-    if (brushingPhase === "complete") {
-      return t("app.status.complete");
-    }
-
-    return t("app.status.idle");
-  }, [brushingPhase, t]);
-
   function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -2448,13 +2588,12 @@ function App() {
   const primaryBrushActionLabel =
     brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "awaitingPlayback"
       ? t("brushing.pause")
-      : brushingPhase === "paused"
-        ? t("brushing.resume")
-        : brushingPhase === "complete"
-          ? t("brushing.again", { duration: formatTime(Number(bpmData?.totalBrushingSeconds || brushDurationSeconds)) })
-          : t("brushing.start", { duration: formatTime(Number(bpmData?.totalBrushingSeconds || brushDurationSeconds)) });
+      : brushingPhase === "complete"
+        ? t("common.buttons.stopMusic")
+        : t("brushing.start", { duration: formatTime(Math.ceil(sessionTotalSeconds)) });
 
   const showTopConsentNotices = workflowStep === "teeth";
+  const showAnalyticsConsentBanner = analyticsAvailable && analyticsConsent === "unknown";
   const requiresHouseholdSetup =
     appView === "brush" &&
     storageConsent === "granted" &&
@@ -2469,13 +2608,6 @@ function App() {
     dbStatus.ready &&
     householdOnboardingState?.completedAt &&
     householdOverview?.household;
-  const showProgressDashboard =
-    appView === "brush" &&
-    storageConsent === "granted" &&
-    dbStatus.ready &&
-    householdOnboardingState?.completedAt &&
-    activeHouseholdUser?.userId &&
-    progressDashboard;
   const showHouseholdManagement =
     appView === "brush" &&
     storageConsent === "granted" &&
@@ -2485,8 +2617,7 @@ function App() {
 
   return (
     <main
-      className={`app-shell ${device.isMobile ? "mobile-shell" : "desktop-shell"}${appView === "workshop" && !device.isMobile ? " workshop-shell" : ""} ${ageUiProfile.shellClassName} ${ageUiProfile.themeClassName}${ageSimulation.active ? " debug-simulation-active" : ""}`}
-      style={ageUiProfile.cssVars}
+      className={`app-shell ${device.isMobile ? "mobile-shell" : "desktop-shell"}${appView === "workshop" && !device.isMobile ? " workshop-shell" : ""}`}
     >
       {!(appView === "workshop" && !device.isMobile) && (
       <header className="app-header">
@@ -2498,39 +2629,47 @@ function App() {
         </p>
         <h1>{device.isMobile ? t("app.title.mobile") : t("app.title.desktop")}</h1>
         <p>{subtitle}</p>
-        <AgeThemePanel profile={ageUiProfile} className="header-age-theme-panel" />
-        <p className={`state-chip ${brushingPhase}`}>{t("app.status.label", { state: phaseLabel })}</p>
         <p className={`mode-chip ${device.mode}`}>{device.isMobile ? t("common.layouts.mobile") : t("common.layouts.desktop")}</p>
-        {ageSimulation.active && (
-          <p className="simulation-chip" aria-live="polite">{t("settings.experienceSimulator.headerChip", { label: detectedBrusherProfile.label })}</p>
-        )}
-        <p className="geo-debug-chip" aria-live="polite">
-          {t("app.geoDebug", {
-            country: geoCountry?.country || "Unknown",
-            countryCode: geoCountry?.countryCode || "--",
-            ip: geoCountry?.ip || "unknown",
-            source: geoCountry?.source || "pending"
-          })}
-        </p>
         <div className="header-utility-row">
           <button
             type="button"
-            className={`header-utility-btn${showAgeExperienceLab ? " active" : ""}`}
-            onClick={handleToggleAgeExperienceLab}
+            className="header-utility-btn"
+            onClick={() => setAppView((current) => (current === "story" ? "brush" : "story"))}
           >
-            {showAgeExperienceLab ? t("common.buttons.hideAgeExperienceLab") : t("common.buttons.openAgeExperienceLab")}
+            {appView === "story" ? "Return to brushing flow" : "My Story About the App"}
           </button>
           {!device.isMobile && (
-            <button
-              type="button"
-              className="header-utility-btn"
-              onClick={() => setAppView((current) => (current === "workshop" || current === "history" ? "brush" : "workshop"))}
-            >
-              {appView === "workshop" || appView === "history" ? "Return to brushing flow" : "Open translation workshop"}
-            </button>
+            <>
+              <button
+                type="button"
+                className="header-utility-btn"
+                onClick={() => setAppView((current) => (current === "workshop" || current === "history" ? "brush" : "workshop"))}
+              >
+                {appView === "workshop" || appView === "history" ? "Return to brushing flow" : "Open translation workshop"}
+              </button>
+            </>
           )}
         </div>
       </header>
+      )}
+
+      {showAnalyticsConsentBanner && (
+        <section className="consent-banner" role="region" aria-label="Privacy controls">
+          <p>
+            {t("privacy.analyticsMessage")}
+            <button type="button" className="privacy-link" onClick={openPrivacyModal}>
+              {t("common.buttons.privacyPolicy")}
+            </button>
+          </p>
+          <div className="consent-actions">
+            <button type="button" className="action-btn" onClick={handleAcceptAnalytics}>
+              {t("common.buttons.allowAnalytics")}
+            </button>
+            <button type="button" className="action-btn secondary" onClick={handleDeclineAnalytics}>
+              {t("common.buttons.decline")}
+            </button>
+          </div>
+        </section>
       )}
 
       {appView === "workshop" && !device.isMobile ? (
@@ -2538,6 +2677,15 @@ function App() {
           initialTargetLanguage={workshopInitialLanguage}
           languageOptions={supportedLanguageOptions}
           onExit={() => setAppView("brush")}
+        />
+      ) : appView === "story" ? (
+        <MyStoryPage onExit={() => setAppView("brush")} />
+      ) : appView === "artists" ? (
+        <ArtistPromoPage
+          onExit={() => setAppView("brush")}
+          onPreviewVideo={handlePreviewArtistVideo}
+          profileLabel={detectedBrusherProfile?.label}
+          activeUserName={activeHouseholdUser?.name}
         />
       ) : appView === "history" ? (
         <VersionHistory
@@ -2550,100 +2698,26 @@ function App() {
           <button
             type="button"
             className={`workflow-tab${workflowStep === "teeth" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("teeth")}
+            onClick={() => navigateWorkflowStep("teeth")}
           >
             {t("app.workflow.teeth")}
           </button>
           <button
             type="button"
             className={`workflow-tab${workflowStep === "music" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("music")}
+            onClick={() => navigateWorkflowStep("music")}
           >
             {t("app.workflow.music")}
           </button>
+          <button type="button" className={`workflow-tab${workflowStep === "floss" ? " active" : ""}`} onClick={() => navigateWorkflowStep("floss")}>3. {t("app.workflow.floss", { defaultValue: "Flossing" })}</button>
           <button
             type="button"
             className={`workflow-tab${workflowStep === "brush" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("brush")}
+            onClick={() => navigateWorkflowStep("brush")}
           >
-            {t("app.workflow.brush")}
+            4. {t("app.workflow.brush").replace(/^\s*\d+\s*[.)-]?\s*/, "")}
           </button>
       </nav>
-
-      <section className={`care-routine-strip ${ageUiProfile.themeClassName}${showCompactRoutine ? " compact" : ""}`} aria-label={t("app.routine.ariaLabel")}>
-        <div className="care-routine-header">
-          <div className="care-routine-copy">
-            <strong>{t("app.routine.title")}</strong>
-            <p>{t("app.routine.intro")}</p>
-          </div>
-          {isReturningVisitor && (
-            <button
-              type="button"
-              className="care-routine-toggle"
-              onClick={() => setIsRoutineExpanded((current) => !current)}
-            >
-              {isRoutineExpanded ? t("app.routine.collapse") : t("app.routine.expand")}
-            </button>
-          )}
-        </div>
-        {showCompactRoutine ? (
-          <div className="care-routine-compact-layout">
-            <article className="care-routine-card active compact-primary">
-              <span className="care-routine-badge">{t("app.routine.available")}</span>
-              <strong>{t("app.routine.brushing.title")}</strong>
-              <p>{t("app.routine.brushing.description")}</p>
-            </article>
-            <div className="care-routine-mini-list" aria-label={t("app.routine.ariaLabel")}>
-              <button
-                type="button"
-                className={`care-routine-mini-pill${expandedRoutineCard === "flossing" ? " active" : ""}`}
-                onClick={() => setExpandedRoutineCard((c) => (c === "flossing" ? null : "flossing"))}
-              >
-                {t("app.routine.flossing.title")}
-              </button>
-              <button
-                type="button"
-                className={`care-routine-mini-pill${expandedRoutineCard === "waterPicking" ? " active" : ""}`}
-                onClick={() => setExpandedRoutineCard((c) => (c === "waterPicking" ? null : "waterPicking"))}
-              >
-                {t("app.routine.waterPicking.title")}
-              </button>
-            </div>
-            {expandedRoutineCard === "flossing" && (
-              <article className="care-routine-card best-practice care-routine-expanded">
-                <span className="care-routine-badge">{t("app.routine.bestPractice")}</span>
-                <strong>{t("app.routine.flossing.title")}</strong>
-                <p>{t("app.routine.flossing.description")}</p>
-              </article>
-            )}
-            {expandedRoutineCard === "waterPicking" && (
-              <article className="care-routine-card best-practice care-routine-expanded">
-                <span className="care-routine-badge">{t("app.routine.bestPractice")}</span>
-                <strong>{t("app.routine.waterPicking.title")}</strong>
-                <p>{t("app.routine.waterPicking.description")}</p>
-              </article>
-            )}
-          </div>
-        ) : (
-          <div className="care-routine-grid">
-            <article className="care-routine-card active">
-              <span className="care-routine-badge">{t("app.routine.available")}</span>
-              <strong>{t("app.routine.brushing.title")}</strong>
-              <p>{t("app.routine.brushing.description")}</p>
-            </article>
-            <article className="care-routine-card best-practice">
-              <span className="care-routine-badge">{t("app.routine.bestPractice")}</span>
-              <strong>{t("app.routine.flossing.title")}</strong>
-              <p>{t("app.routine.flossing.description")}</p>
-            </article>
-            <article className="care-routine-card best-practice">
-              <span className="care-routine-badge">{t("app.routine.bestPractice")}</span>
-              <strong>{t("app.routine.waterPicking.title")}</strong>
-              <p>{t("app.routine.waterPicking.description")}</p>
-            </article>
-          </div>
-        )}
-      </section>
 
       {languageFallbackState.needsSupportedLanguageChoice && (
         <section className="language-simulator-card" aria-label={t("settings.supportedLanguage.ariaLabel")}>
@@ -2667,26 +2741,29 @@ function App() {
         </section>
       )}
 
-      {showTopConsentNotices && analyticsAvailable && analyticsConsent === "unknown" && (
-        <section className="consent-banner" role="region" aria-label="Privacy controls">
-          <p>
-            {t("privacy.analyticsMessage")}
-            <button type="button" className="privacy-link" onClick={openPrivacyModal}>
-              {t("common.buttons.privacyPolicy")}
-            </button>
-          </p>
-          <div className="consent-actions">
-            <button type="button" className="action-btn" onClick={handleAcceptAnalytics}>
-              {t("common.buttons.allowAnalytics")}
-            </button>
-            <button type="button" className="action-btn secondary" onClick={handleDeclineAnalytics}>
-              {t("common.buttons.decline")}
-            </button>
-          </div>
+      {showTopConsentNotices && storageConsent === "granted" && (
+        <p className="info-banner storage-enabled-summary" role="status">
+          <strong>Device storage: On.</strong>{" "}
+          {dbStatus.ready
+            ? "The local household database is available on this device."
+            : "Only browser fallback storage is available; brushing history might not be saved."}
+        </p>
+      )}
+
+      {showTopConsentNotices && storageConsent === "granted" && !dbStatus.ready && (
+        <section className="info-banner storage-diagnostic" role="alert">
+          <strong>Household database unavailable.</strong>{" "}
+          {dbStatus.errorMessage
+            ? `Browser error: ${dbStatus.errorName || "StorageError"} — ${dbStatus.errorMessage}`
+            : "The database has not finished opening or is blocked by the browser."}
+          <p>Family sign-in and brushing history require this local database. Retrying does not delete saved preferences.</p>
+          <button className="action-btn secondary" type="button" disabled={dbRetrying} onClick={handleRetryLocalDatabase}>
+            {dbRetrying ? "Retrying database…" : "Retry household database"}
+          </button>
         </section>
       )}
 
-      {showTopConsentNotices && !storageBannerDismissed && (
+      {showTopConsentNotices && storageConsent !== "granted" && !storageBannerDismissed && (
         <section className="storage-banner" role="region" aria-label="Storage consent controls">
           <p>
             {t("privacy.storageMessage")}
@@ -2695,10 +2772,10 @@ function App() {
             </button>
           </p>
           <div className="consent-actions">
-            <button type="button" className="action-btn" onClick={handleAllowStorage}>
+            <button type="button" className="action-btn" onClick={() => setStorageToggleRequest("enable")}>
               {t("common.buttons.allowStorage")}
             </button>
-            <button type="button" className="action-btn secondary" onClick={handleDeclineStorage}>
+            <button type="button" className="action-btn secondary" onClick={() => setStorageToggleRequest("disable")}>
               {t("common.buttons.optOut")}
             </button>
             <button type="button" className="action-btn secondary" onClick={handleDismissStorageBanner}>
@@ -2738,17 +2815,6 @@ function App() {
         />
       )}
 
-      {showProgressDashboard && (
-        <ProgressDashboardPanel
-          t={t}
-          dashboard={progressDashboard}
-          activeUserName={activeHouseholdUser?.name}
-          filters={progressDashboardFilters}
-          onFilterChange={handleProgressDashboardFilterChange}
-          onLogActivity={handleLogRoutineActivity}
-        />
-      )}
-
       {showHouseholdManagement && (
         <HouseholdManagementPanel
           key={`${householdManagement.household.householdId}:${householdManagement.household.updatedAt || "household"}:${householdManagement.members.length}:${householdManagement.archivedMembers.length}`}
@@ -2766,49 +2832,82 @@ function App() {
         />
       )}
 
+      {appView === "brush" && storageConsent === "granted" && dbStatus.ready && householdProfile?.householdId && (
+        <HouseholdAuthPanel household={householdProfile} />
+      )}
+
+      {rotatingStartInfoOpen && (
+        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setRotatingStartInfoOpen(false)}>
+          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="rotating-start-title" onClick={(event) => event.stopPropagation()}>
+            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setRotatingStartInfoOpen(false)}>×</button>
+            <h3 id="rotating-start-title">Rotate starting tooth</h3>
+            <p>Balanced brushing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
+            <p>When enabled, Brush Beats rotates through eight starting positions: top or bottom, left or right, and outside or inside. Across sessions, every part of the mouth gets a turn as the starting area.</p>
+          </section>
+        </div>
+      )}
+
+      {extendInfoOpen && (
+        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setExtendInfoOpen(false)}>
+          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="extend-info-title" onClick={(event) => event.stopPropagation()}>
+            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setExtendInfoOpen(false)}>×</button>
+            <h3 id="extend-info-title">{isFlossing ? "Focus Areas: how flossing time changes" : "Extend: how brushing time changes"}</h3>
+            {isFlossing ? (<><p><strong>Standard (Extend off):</strong> Every edge receives your selected time; focus sides receive 1.5× that time without shortening other edges.</p><p><strong>Extend on:</strong> Floss all selected tooth sides during the standard pass, then revisit marked focus areas. The additional pass increases the total session time so you can wrap the floss around each tooth.</p><p>The Extend checkbox controls the extra pass; Focus Areas identifies the tooth sides receiving that attention.</p></>) : (<><p><strong>Standard (Extend off):</strong> Your entire brushing session fits the time you selected. Hygienist-highlighted surfaces get about 1.5× the attention, so other surfaces receive a little less time.</p>
+            <p><strong>Extend on:</strong> First, every tooth surface gets an equal share of your selected brushing time. After the full-mouth pass, Brush Beats returns only to the highlighted surfaces and gives each the same brushing time again.</p>
+            <p>Extend adds that focused second pass <strong>after</strong> your selected time. A two- or three-second starting cue shows the nearest highlighted tooth on the finishing jaw first, when available; short brush-move pauses are added when highlighted surfaces are apart, with more time for top-to-bottom moves. Rotate starting tooth also changes the starting order of this pass.</p></>)}
+          </section>
+        </div>
+      )}
+
+      {brainChallengeInfoOpen && (
+        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setBrainChallengeInfoOpen(false)}>
+          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="brain-challenge-title" onClick={(event) => event.stopPropagation()}>
+            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setBrainChallengeInfoOpen(false)}>×</button>
+            <h3 id="brain-challenge-title">Alternate: starting hand</h3>
+            <p>Break up your usual brushing pattern by alternating which hand you start with each session. Using your non-dominant hand can make a familiar task feel novel and challenge coordination and attention.</p>
+            <p>When enabled, Brush Beats switches your starting hand between left and right each new session and shows the starting hand before brushing begins. When disabled, your regular saved hand is used.</p>
+          </section>
+        </div>
+      )}
+
       {workflowStep === "teeth" && (
         <section className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-step-layout"}`}>
           <BPMCalculator
-            brusherProfile={detectedBrusherProfile}
-            actualBrusherProfile={actualBrusherProfile}
-            ageUiProfile={ageUiProfile}
+            brushingHand={brushingHand}
+            brushType={brushType}
+            rotatingStartEnabled={rotatingStartEnabled}
+            rotatingStartPersistStatus={rotatingStartPersistStatus}
+            onBrushingHandChange={setBrushingHand}
+            onBrushTypeChange={setBrushType}
+            onRotatingStartEnabledChange={handleRotatingStartEnabledChange}
+            brushDurationOptions={BRUSH_DURATION_OPTIONS}
+            onBrushDurationChange={handleBrushDurationChange}
+            isBrushControlsLocked={brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "paused"}
             values={values}
             onChange={updateValue}
             onContinueToMusic={() => setWorkflowStep("music")}
+            routineReminderSettings={
+              <RoutineReminderSettings
+                settings={normalizeRoutineReminders(routineReminder)}
+                onChange={changeRoutineReminder}
+                startOpen={reminderSettingsOpen}
+                storageEnabled={storageConsent === "granted"}
+              />
+            }
             bpmData={bpmData}
             brushDurationSeconds={brushDurationSeconds}
+            flossSecondsPerEdge={flossSecondsPerEdge}
+            onFlossSecondsPerEdgeChange={setFlossSecondsPerEdge}
             loading={loading.bpm}
             isMobile={device.isMobile}
-            showSimulationControls={ageSimulationAvailable && showAgeExperienceLab}
-            simulation={ageSimulation}
-            onSimulationToggle={handleSimulationToggle}
-            onSimulationChange={handleSimulationChange}
-            onSimulationReset={handleSimulationReset}
-            overlayThemeChoice={overlayThemeChoice}
-            overlayThemeOptions={overlayThemeOptions}
-            onOverlayThemeChange={handleOverlayThemeChange}
           />
-          {showAgeExperienceLab && ageSimulation.active && simulationPreviewDashboard && (
-            <div className="simulation-dashboard-shell">
-              <ProgressDashboardPanel
-                t={t}
-                dashboard={simulationPreviewDashboard}
-                activeUserName={t("settings.experienceSimulator.previewUser", { label: detectedBrusherProfile.label })}
-                filters={progressDashboardFilters}
-                onFilterChange={handleProgressDashboardFilterChange}
-                onLogActivity={() => {}}
-                readOnly
-                previewLabel={t("settings.experienceSimulator.previewBadge")}
-              />
-            </div>
-          )}
         </section>
       )}
 
       {workflowStep === "music" && (
         <section className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-step-layout"}`}>
           {storageConsent === "granted" && (lastSession?.song || favoriteSongs.length > 0) && (
-            <section className={`stored-picks-panel ${ageUiProfile.themeClassName}`} aria-live="polite">
+            <section className="stored-picks-panel" aria-live="polite">
               <strong>{t("music.favorites.title")}</strong>
               {lastSession?.song && (
                 <div className="stored-pick-row">
@@ -2839,28 +2938,7 @@ function App() {
               ))}
             </section>
           )}
-          {songsDebugInfo?.queryUsed && (
-            <section className="music-debug-chip" aria-live="polite">
-              <strong>GetSongBPM + selection debug</strong>
-              <p>
-                selected={songsDebugInfo.selectedTitle || selectedSong?.title || "--"} | artist={songsDebugInfo.selectedArtist || selectedSong?.artist || "--"} | source={songsDebugInfo.selectionSource || "generated"}
-              </p>
-              <p>
-                youtube match={songsDebugInfo.youtubeMatchedTitle || playerData?.title || "--"} | channel={songsDebugInfo.youtubeMatchedChannel || playerData?.channelTitle || "--"} | mode={songsDebugInfo.youtubeQueryMode || "direct-title-artist"}
-              </p>
-              <p>
-                source={songsDebugInfo.source || "unknown"} | geo={songsDebugInfo.geoSource || "unknown"} | country={songsDebugInfo.contextUsed?.countryCode || "--"} | lang={songsDebugInfo.contextUsed?.browserLanguage || "--"} | age={songsDebugInfo.contextUsed?.ageBucket || "--"}
-              </p>
-              <p>
-                q={songsDebugInfo.queryUsed}
-              </p>
-              <p>
-                songs fetched={songsDebugInfo.fetchedCount ?? 0}, shown={songsDebugInfo.shownCount ?? 0}
-              </p>
-            </section>
-          )}
           <SongList
-            brusherProfile={detectedBrusherProfile}
             songs={songs}
             exhausted={isSongPoolExhausted}
             loading={loading.songs}
@@ -2884,90 +2962,29 @@ function App() {
         </section>
       )}
 
-      {workflowStep === "brush" && (
+      {isGuideStep && (
         <section ref={brushMapSectionRef} className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-brush-layout"}`}>
-          <section className={`card brush-actions-card ${ageUiProfile.themeClassName} ${device.isMobile ? "" : "desktop-step-card"}`.trim()}>
+          <section className={`card brush-actions-card ${device.isMobile ? "" : "desktop-step-card"}`.trim()}>
             <h2>{t("brushing.controlsTitle")}</h2>
-            <p>{t("brushing.controlsIntro")}</p>
-            <div className="brush-type-picker" role="group" aria-label={t("brushing.brushType")}>
-              <span className="profile-summary-label">{t("brushing.brushType")}</span>
-              <div className="brush-hand-actions">
-                <button
-                  type="button"
-                  className={`brush-hand-btn${brushType === "manual" ? " active" : ""}`}
-                  onClick={() => setBrushType("manual")}
-                >
-                  {t("brushing.brushTypeManual")}
-                </button>
-                <button
-                  type="button"
-                  className={`brush-hand-btn${brushType === "electric" ? " active" : ""}`}
-                  onClick={() => setBrushType("electric")}
-                >
-                  {t("brushing.brushTypeElectric")}
-                </button>
-              </div>
-            </div>
             {selectedSong && (
               <>
                 <p className="brush-selected-song">{t("brushing.selectedSong", { title: selectedSong.title, artist: selectedSong.artist })}</p>
-                {queuedSongPreview && brushingPhase === "running" && (
-                  <p className="brush-next-song">{t("brushing.upNext", { title: queuedSongPreview.title, artist: queuedSongPreview.artist })}</p>
+                {loading.player && <p className="info-banner" role="status">Finding a YouTube video for this song…</p>}
+                {!loading.player && !parsePlayerVideoId(playerData) && (
+                  <p className="error-banner" role="alert">
+                    {playerData?.playbackWarning || "No playable YouTube video is ready. Return to Music and queue a song."}
+                  </p>
                 )}
+
               </>
             )}
-            <div className="brush-hand-picker" role="group" aria-label={t("brushing.handPreference")}>
-              <span className="profile-summary-label">{t("brushing.handPreference")}</span>
-              <div className="brush-hand-actions">
-                <button
-                  type="button"
-                  className={`brush-hand-btn${brushingHand === "left" ? " active" : ""}`}
-                  onClick={() => setBrushingHand("left")}
-                >
-                  {t("common.buttons.leftHand")}
-                </button>
-                <button
-                  type="button"
-                  className={`brush-hand-btn${brushingHand === "right" ? " active" : ""}`}
-                  onClick={() => setBrushingHand("right")}
-                >
-                  {t("common.buttons.rightHand")}
-                </button>
-              </div>
-            </div>
-            <label className="brush-duration-picker">
-              <span className="profile-summary-label">{t("brushing.duration")}</span>
-              <select
-                value={brushDurationSeconds}
-                onChange={(event) => handleBrushDurationChange(Number(event.target.value))}
-                disabled={brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "paused"}
-              >
-                {BRUSH_DURATION_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {formatTime(option)}
-                  </option>
-                ))}
-              </select>
-              <span className="brush-duration-hint">{t("brushing.durationHint")}</span>
-            </label>
-            <WaterFlossingGuide
-              toothCount={Number(values.top || 0) + Number(values.bottom || 0)}
-              isMobile={device.isMobile}
-              onAudioMixChange={(mix) => setWaterFlossingMusicVolume(mix?.musicVolume ?? 100)}
-            />
             {!device.isMobile && (
               <>
                 {brushingPhase === "complete" && (
                   <section className="success-banner brush-success-banner" aria-live="polite">
                     <span className="sparkle-stars" aria-hidden="true">✦ ✧ ✦</span>
                     <p>{completionBannerMessage}</p>
-                    <small>{t("app.successAgeGroups", { count: ageGroupCount })}</small>
-                    <AchievementBadgeList
-                      t={t}
-                      achievements={recentUnlockedAchievements}
-                      title={recentUnlockedAchievements.length > 0 ? t("app.achievements.unlockedTitle") : undefined}
-                      compact
-                    />
+                    {renderRoutineReminder()}
                   </section>
                 )}
                 <p className="timer-note">{t("brushing.timerNote")}</p>
@@ -2980,9 +2997,8 @@ function App() {
             playerData={playerData}
             loading={loading.player}
             brushingPhase={brushingPhase}
-            preferredVolumePercent={waterFlossingMusicVolume}
             isMobile={device.isMobile}
-            compactMobileFrame={device.isMobile && workflowStep === "brush"}
+            compactMobileFrame={device.isMobile && isGuideStep}
             showRestoredSessionBadge={device.isMobile && autoRestoredBrushView}
             autoplayToken={autoplayToken}
             playbackCommand={playerCommand}
@@ -2990,95 +3006,96 @@ function App() {
             onPlaybackDurationChange={handlePlaybackDurationChange}
             onSongEnded={handleSongEnded}
           >
-            {device.isMobile && (
-              <>
-                {!hideRestoredReadyCue && brushControlCue?.kind !== "complete" && (
-                  <div className={`brush-cue-card${brushControlCue?.kind ? ` ${brushControlCue.kind}` : ""}`} aria-live="polite">
-                    <strong>{brushControlCue?.title || t("brushing.readyTitle")}</strong>
-                    {(brushControlCue?.detail || !brushControlCue)
-                      ? <span>{brushControlCue?.detail || t("brushing.readyDetail", { hand: t(`common.hands.${brushingHand}`) })}</span>
-                      : null}
-                  </div>
-                )}
-                <div className="session-actions compact-mobile-actions">
-                  <button
-                    type="button"
-                    className="action-btn"
-                    onClick={handlePrimaryBrushAction}
-                  >
-                    {primaryBrushActionLabel}
-                  </button>
-                  <button type="button" className="action-btn secondary" onClick={restartBrushing}>
-                    {t("brushing.stop")}
-                  </button>
-                </div>
-                <BrushingGuide
-                  bpmData={bpmData}
-                  timer={timer}
-                  brushingPhase={brushingPhase}
-                  values={values}
-                  selectedBpm={selectedBrushBpm}
-                  isMobile={device.isMobile}
-                  playbackSeconds={playbackSeconds}
-                  brushingMusicElapsedSeconds={brushingMusicElapsedSeconds}
-                  startCountdownTotalMs={START_DELAY_SECONDS * 1000}
-                  startCountdownRemainingMs={countdownRemainingMs}
-                  brushingHand={brushingHand}
-                  brushType={brushType}
-                  hideIntro
-                  onCueChange={setBrushControlCue}
-                  completionMessage={completionMessage}
-                  brushControlCue={brushControlCue}
-                  primaryBrushActionLabel={primaryBrushActionLabel}
-                  onPrimaryBrushAction={handlePrimaryBrushAction}
-                  onRestartBrushing={restartBrushing}
-                  ageUiProfile={ageUiProfile}
-                  embedded
-                  showThemePanel={false}
-                />
-                {brushingPhase === "complete" && (
-                  <section className="success-banner brush-success-banner" aria-live="polite">
-                    <span className="sparkle-stars" aria-hidden="true">✦ ✧ ✦</span>
-                    <p>{completionBannerMessage}</p>
-                    <small>{t("app.successAgeGroups", { count: ageGroupCount })}</small>
-                    <AchievementBadgeList
-                      t={t}
-                      achievements={recentUnlockedAchievements}
-                      title={recentUnlockedAchievements.length > 0 ? t("app.achievements.unlockedTitle") : undefined}
-                      compact
+            <>
+              {device.isMobile && (
+                <div className="mobile-rotate-start-row">
+                  <label className="brush-start-rotation-toggle-row guide-rotate-start-copy" aria-label="rotate starting tooth">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(rotatingStartEnabled)}
+                      onChange={(event) => handleRotatingStartEnabledChange(event.target.checked)}
                     />
-                  </section>
-                )}
-              </>
-            )}
+                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setRotatingStartInfoOpen(true); }}>Rotate</button>
+                  </label>
+                  <label className="brush-start-rotation-toggle-row extend-mode-copy">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(extendEnabled)}
+                      disabled={["running", "paused", "countdown", "awaitingPlayback"].includes(brushingPhase)}
+                      onChange={(event) => setExtendEnabled(event.target.checked)}
+                    />
+                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setExtendInfoOpen(true); }}>Extend</button>
+                  </label>
+                  <label className="brush-start-rotation-toggle-row brain-challenge-copy">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(brainChallengeEnabled)}
+                      onChange={(event) => setBrainChallengeEnabled(event.target.checked)}
+                    />
+                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setBrainChallengeInfoOpen(true); }}>
+                      Alternate
+                    </button>
+                  </label>
+                </div>
+              )}
+              {showFlossingHandoff && !isFlossing && brushingPhase === "idle" && (
+                <p className="info-banner" role="status">
+                  {t("brushing.flossingHandoff", { defaultValue: "Flossing complete. Start brushing when you’re ready." })}
+                </p>
+              )}
+              <BrushingGuide
+                key={`guide-embedded-${workflowStep}-${device.isMobile ? "mobile" : "desktop"}-${values.top}-${values.bottom}-${brushDurationSeconds}`}
+                bpmData={bpmData}
+                isFlossing={isFlossing}
+                flossSecondsPerEdge={flossSecondsPerEdge}
+                timer={timer}
+                brushingPhase={brushingPhase}
+                values={values}
+                selectedBpm={selectedBrushBpm}
+                isMobile={device.isMobile}
+                playbackSeconds={playbackSeconds}
+                brushingMusicElapsedSeconds={brushingMusicElapsedSeconds}
+                sessionTotalSeconds={sessionTotalSeconds}
+                extendEnabled={extendEnabled}
+                onExtendEnabledChange={setExtendEnabled}
+                onExtendInfoClick={() => setExtendInfoOpen(true)}
+                startCountdownRemainingMs={countdownRemainingMs}
+                rotatingStartCueMs={ROTATING_START_CUE_MS}
+                sessionStartSegmentKey={sessionStartSegmentKey}
+                brushingHand={sessionBrushingHand || brushingHand}
+                showStartingHandCue={brainChallengeEnabled}
+                brushType={brushType}
+                hideIntro
+                onCueChange={setBrushControlCue}
+                completionMessage={completionMessage}
+                brushControlCue={brushControlCue}
+                primaryBrushActionLabel={primaryBrushActionLabel}
+                onPrimaryBrushAction={handlePrimaryBrushAction}
+                onRestartBrushing={restartBrushing}
+                rotatingStartEnabled={rotatingStartEnabled}
+                onRotatingStartEnabledChange={handleRotatingStartEnabledChange}
+                onRotatingStartInfoClick={() => setRotatingStartInfoOpen(true)}
+                brainChallengeEnabled={brainChallengeEnabled}
+                onBrainChallengeEnabledChange={setBrainChallengeEnabled}
+                onBrainChallengeInfoClick={() => setBrainChallengeInfoOpen(true)}
+                ageUiProfile={ageUiProfile}
+                embedded
+                enableHygienistFocus={enableGuideFocus}
+                hygienistFocusModes={activeGuideFocusModes}
+                onHygienistFocusModesChange={isFlossing ? setFlossFocusModes : handleHygienistFocusModesChange}
+              />
+              {device.isMobile && brushingPhase === "complete" && (
+                <section className="success-banner brush-success-banner" aria-live="polite">
+                  <span className="sparkle-stars" aria-hidden="true">✦ ✧ ✦</span>
+                  <p>{completionBannerMessage}</p>
+                  {renderRoutineReminder()}
+                </section>
+              )}
+            </>
           </Player>
-
-          {!device.isMobile && (
-            <BrushingGuide
-              bpmData={bpmData}
-              timer={timer}
-              brushingPhase={brushingPhase}
-              values={values}
-              selectedBpm={selectedBrushBpm}
-              isMobile={device.isMobile}
-              playbackSeconds={playbackSeconds}
-              brushingMusicElapsedSeconds={brushingMusicElapsedSeconds}
-              startCountdownTotalMs={START_DELAY_SECONDS * 1000}
-              startCountdownRemainingMs={countdownRemainingMs}
-              brushingHand={brushingHand}
-              brushType={brushType}
-              hideIntro={device.isMobile && autoRestoredBrushView}
-              onCueChange={setBrushControlCue}
-              completionMessage={completionMessage}
-              brushControlCue={brushControlCue}
-              primaryBrushActionLabel={primaryBrushActionLabel}
-              onPrimaryBrushAction={handlePrimaryBrushAction}
-              onRestartBrushing={restartBrushing}
-              ageUiProfile={ageUiProfile}
-            />
-          )}
         </section>
       )}
+
         </>
       )}
 
@@ -3107,13 +3124,20 @@ function App() {
           </div>
         )}
         <div className="privacy-controls">
+          <button
+            type="button"
+            className="privacy-toggle"
+            onClick={() => setAppView((current) => (current === "artists" ? "brush" : "artists"))}
+          >
+            {appView === "artists" ? "Return to brushing flow" : "For Artists"}
+          </button>
           <span>{t("footer.sessionStorage", { state: storageConsent === "granted" ? t("common.states.on") : t("common.states.off") })}</span>
           {storageConsent === "granted" ? (
-            <button type="button" className="privacy-toggle" onClick={handleDeclineStorage}>
+            <button type="button" className="privacy-toggle" onClick={() => setStorageToggleRequest("disable")}>
               {t("common.buttons.turnOff")}
             </button>
           ) : (
-            <button type="button" className="privacy-toggle" onClick={handleAllowStorage}>
+            <button type="button" className="privacy-toggle" onClick={() => setStorageToggleRequest("enable")}>
               {t("common.buttons.turnOn")}
             </button>
           )}
@@ -3128,11 +3152,57 @@ function App() {
           <button type="button" className="privacy-toggle" onClick={() => setAppView("history")}>
             {t("common.buttons.versionHistory")}
           </button>
-          <button type="button" className="privacy-toggle" onClick={() => setAppView("story")}>
-            About the Developer
+          <button
+            type="button"
+            className="privacy-toggle"
+            onClick={() => setAppView((current) => (current === "story" ? "brush" : "story"))}
+          >
+            {appView === "story" ? "Return to brushing flow" : "About the Developer"}
           </button>
         </div>
+        {storageToggleNotice && <p className="storage-toggle-notice" aria-live="polite">{storageToggleNotice}</p>}
       </footer>
+
+      {storageToggleRequest && (
+        <div className="privacy-modal-overlay" role="presentation" onClick={handleCancelStorageToggle}>
+          <section
+            className="privacy-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Session storage confirmation"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2>Confirm Session Storage Change</h2>
+            {storageToggleRequest === "enable" ? (
+              <>
+                <p>
+                  Turning this on stores your preferences, recent session, and favorite songs on this device so your experience can resume quickly.
+                </p>
+                <p>
+                  This can include playback choices and profile-related settings used to personalize brushing flow.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Turning this off clears locally saved preferences, recent session data, and favorites for this browser.
+                </p>
+                <p>
+                  You can still use BrushBeats, but personalization and restore features will be limited until storage is re-enabled.
+                </p>
+              </>
+            )}
+            <div className="privacy-modal-actions">
+              <button type="button" className="action-btn secondary" onClick={handleCancelStorageToggle}>
+                Cancel
+              </button>
+              <button type="button" className="action-btn" onClick={handleConfirmStorageToggle}>
+                {storageToggleRequest === "enable" ? "Enable session storage" : "Disable session storage"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {activeModal && (
         <div className="privacy-modal-overlay" role="presentation" onClick={closePrivacyModal}>

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process */
 
 import fs from 'fs';
 import path from 'path';
@@ -7,11 +8,13 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_HISTORY_LIMIT = 200;
+const historyPath = path.join(__dirname, '../src/generated/versionHistory.json');
+const legacyHistoryPath = path.join(__dirname, '../src/generated/legacyDevelopmentHistory.json');
+const legacySource = 'legacy-development-git-history';
 
 function runGit(command, fallback = '') {
   try {
-    return execSync(command, { encoding: 'utf-8' }).trim();
+    return execSync(command, { encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return fallback;
   }
@@ -73,10 +76,11 @@ function getTagsByCommitSha() {
   return commitToTags;
 }
 
-function getGitCommitHistory(limit) {
+function getGitCommitHistory() {
   const tagsByCommitSha = getTagsByCommitSha();
   const raw = runGit(
-    `git log --all --date=iso-strict --pretty=format:"%H%x1f%h%x1f%ad%x1f%an%x1f%s%x1f%b%x1e" -${limit}`,
+    // Follow the deployed revision, including detached HEAD checkouts.
+    `git log HEAD --date=iso-strict --pretty=format:"%H%x1f%h%x1f%ad%x1f%an%x1f%s%x1f%b%x1e"`,
     ''
   );
 
@@ -114,27 +118,85 @@ function getGitCommitHistory(limit) {
     .filter(Boolean);
 }
 
-function buildVersionHistory(limit) {
-  return getGitCommitHistory(limit);
+function readHistory(file) {
+  try {
+    const entries = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return Array.isArray(entries) ? entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function isDevelopmentHistory() {
+  const branch = process.env.CF_PAGES_BRANCH || process.env.GITHUB_HEAD_REF ||
+    process.env.GITHUB_REF_NAME || runGit('git symbolic-ref --short -q HEAD');
+  return branch ? branch !== 'main' : process.env.VITE_APP_ENVIRONMENT !== 'production';
+}
+
+function buildVersionHistory() {
+  // Cloud builds can use shallow checkouts. Attempt to recover the full ancestry,
+  // but keep the checked-in history when the remote cannot be reached.
+  if (runGit('git rev-parse --is-shallow-repository') === 'true') {
+    try {
+      execSync('git fetch --unshallow --tags origin', { stdio: 'ignore', timeout: 30000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+    } catch {
+      console.warn('Using the saved history with the available Git commits.');
+    }
+  }
+  const development = isDevelopmentHistory();
+  const saved = readHistory(historyPath).filter(entry => development || entry.source !== legacySource);
+  const archived = development ? readHistory(legacyHistoryPath) : [];
+  const live = getGitCommitHistory();
+  const shallow = runGit('git rev-parse --is-shallow-repository') === 'true';
+  // Legacy development commits remain traceable even after migrating repositories.
+  // Production continues to use its own reachable Git history.
+  const fallback = live.length && !shallow ? [] : saved;
+  if (!development && live.length && !shallow) return live;
+  const bySha = new Map();
+  for (const entry of [...live, ...archived, ...fallback]) {
+    if (!entry?.sha || !entry.timestamp || !entry.subject) continue;
+    const previous = bySha.get(entry.sha);
+    if (!previous) bySha.set(entry.sha, entry);
+    else bySha.set(entry.sha, { ...previous, tags: [...new Set([...(previous.tags || []), ...(entry.tags || [])])] });
+  }
+  return [...bySha.values()].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+}
+
+function updateLocalGitSha(gitSha) {
+  // CI-provided environment values already have priority in Vite.
+  if (process.env.VITE_GIT_SHA) return;
+  const envPath = path.join(__dirname, '../.env.local');
+  let existing = '';
+  try {
+    existing = fs.readFileSync(envPath, 'utf-8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const newline = existing.includes('\r\n') ? '\r\n' : '\n';
+  const assignment = 'VITE_GIT_SHA=' + gitSha;
+  const key = /^(?:export[ \t]+)?VITE_GIT_SHA[ \t]*=[^\r\n]*/m;
+  const updated = key.test(existing)
+    ? existing.replace(/^(?:export[ \t]+)?VITE_GIT_SHA[ \t]*=[^\r\n]*/gm, assignment)
+    : existing + (existing && !existing.endsWith('\n') ? newline : '') + assignment + newline;
+  if (updated !== existing) fs.writeFileSync(envPath, updated, 'utf-8');
 }
 
 async function main() {
   try {
     const gitSha = process.env.VITE_GIT_SHA || runGit('git rev-parse HEAD', 'unknown');
-    const versionHistory = buildVersionHistory(DEFAULT_HISTORY_LIMIT);
-
-    const envContent = `VITE_GIT_SHA=${gitSha}\n`;
-    const envPath = path.join(__dirname, '../.env.local');
-    const generatedDir = path.join(__dirname, '../src/generated');
-    const historyPath = path.join(generatedDir, 'versionHistory.json');
-
-    fs.writeFileSync(envPath, envContent, 'utf-8');
-    fs.mkdirSync(generatedDir, { recursive: true });
-    fs.writeFileSync(historyPath, JSON.stringify(versionHistory, null, 2), 'utf-8');
-    console.log(`✓ Version injected: ${String(gitSha).substring(0, 7)}`);
-    console.log(`✓ History refreshed: ${versionHistory.length} entries from git history`);
+    const versionHistory = buildVersionHistory();
+    fs.mkdirSync(path.dirname(historyPath), { recursive: true });
+    fs.writeFileSync(historyPath, JSON.stringify(versionHistory, null, 2) + '\n', 'utf-8');
+    console.log('History refreshed: ' + versionHistory.length + ' entries');
+    // An unwritable local env file must not prevent the history from being refreshed.
+    try {
+      updateLocalGitSha(gitSha);
+      console.log('Version injected: ' + String(gitSha).substring(0, 7));
+    } catch (error) {
+      console.warn('Could not update VITE_GIT_SHA in .env.local: ' + (error.code || 'write error'));
+    }
   } catch (error) {
-    console.warn('⚠ Could not inject git version:', error.message);
+    console.warn('Could not inject git version: ' + error.message);
   }
 }
 

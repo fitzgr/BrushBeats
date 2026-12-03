@@ -114,8 +114,23 @@ export async function getHousehold(householdId) {
     return getItem(STORE_NAMES.household, householdId);
   }
 
+  // A parent may restore a household from another device. Respect the
+  // explicitly selected local household rather than always opening the first
+  // record IndexedDB happens to return.
+  const selected = await getAppSetting("system.activeHouseholdId");
+  if (typeof selected?.value === "string" && selected.value) {
+    const active = await getItem(STORE_NAMES.household, selected.value);
+    if (active) return active;
+  }
   const households = await getAllItems(STORE_NAMES.household);
   return households[0] || null;
+}
+
+export async function selectLocalHousehold(householdId) {
+  const household = await getItem(STORE_NAMES.household, householdId);
+  if (!household) throw new Error("Cannot select a household that is not on this device");
+  await setAppSetting("system.activeHouseholdId", householdId);
+  return household;
 }
 
 export async function updateHousehold(householdId, updates = {}) {
@@ -137,9 +152,9 @@ export async function updateHousehold(householdId, updates = {}) {
 
 export async function createUser(input = {}) {
   const baseFields = buildSyncFields();
+  const userId = input.userId || createPrefixedId("user");
+  const householdId = input.householdId;
   const user = {
-    userId: input.userId || createPrefixedId("user"),
-    householdId: input.householdId,
     name: input.name || "New User",
     avatar: input.avatar || null,
     birthYear: input.birthYear || null,
@@ -152,8 +167,8 @@ export async function createUser(input = {}) {
     isActive: Boolean(input.isActive),
     ...baseFields,
     ...input,
-    userId: input.userId || createPrefixedId("user"),
-    householdId: input.householdId,
+    userId,
+    householdId,
     createdAt: input.createdAt || baseFields.createdAt,
     updatedAt: input.updatedAt || baseFields.updatedAt,
     syncVersion: input.syncVersion || baseFields.syncVersion,
