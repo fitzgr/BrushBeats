@@ -1,5 +1,44 @@
 [
   {
+    "id": "commit-f66c0f5e9e6fb335fb9d4afd6bf5b8b140e3111a",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "f66c0f5e9e6fb335fb9d4afd6bf5b8b140e3111a",
+    "shortSha": "f66c0f5",
+    "timestamp": "2026-12-03T14:22:37Z",
+    "date": "2026-12-03",
+    "author": "BrushBeats",
+    "subject": "Announce step 3 Flossing — Coming next in production",
+    "body": "Add a disabled, non-navigable flossing notice and renumber brushing to step 4. The existing brushing workflow remains functional; flossing is not released.",
+    "tags": []
+  },
+  {
+    "id": "commit-a13f96d46018557fc5c2c81c4f52a6e293fe12b2",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "a13f96d46018557fc5c2c81c4f52a6e293fe12b2",
+    "shortSha": "a13f96d",
+    "timestamp": "2026-12-03T14:22:35Z",
+    "date": "2026-12-03",
+    "author": "BrushBeats",
+    "subject": "Style four-step workflow and disabled upcoming flossing notice",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-1fd7a41498bdfe5b320633c7a547a9db34008a34",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "1fd7a41498bdfe5b320633c7a547a9db34008a34",
+    "shortSha": "1fd7a41",
+    "timestamp": "2026-12-03T12:48:38Z",
+    "date": "2026-12-03",
+    "author": "BrushBeats",
+    "subject": "Restore complete Version History and Development Activity on Cloudflare",
+    "body": "- Restore all available development commits for this site, not just the latest 200.\n- Include the deployed revision in detached checkouts.\n- Preserve saved history if the cloud build cannot retrieve full Git ancestry.",
+    "tags": []
+  },
+  {
     "id": "commit-edc6b9ec8a3688164055c025317805d038cce5d5",
     "kind": "commit",
     "source": "git-history",
