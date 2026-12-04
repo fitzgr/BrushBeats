@@ -58,7 +58,7 @@ async function executeSearchVariants(apiKey, requests) {
   return responses;
 }
 
-async function searchYoutubeVideosByQuery({ query, maxResults = 8, channelId }) {
+async function searchYoutubeVideosByQuery({ query, maxResults = 8, order, syndicatedOnly = true }) {
   const apiKey = process.env.YOUTUBE_API_KEY;
 
   if (!apiKey) {
@@ -83,10 +83,10 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8, channelId }) 
       part: "snippet",
       type: "video",
       q: safeQuery,
-      ...(channelId && { channelId }),
+      ...(order && { order }),
       maxResults: safeMaxResults,
       videoEmbeddable: "true",
-      videoSyndicated: "true",
+      ...(syndicatedOnly && { videoSyndicated: "true" }),
       safeSearch: "moderate"
     },
     timeout: 8000
@@ -121,13 +121,6 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8, channelId }) 
   };
 }
 
-// Channel IDs confirmed against the artists' YouTube pages.
-const artistChannels = new Map([
-  ["dua lipa", "UC-J-KZfRV8c13fOCkhXdLiQ"],
-  ["taylor swift", "UCqECaJ8Gagnn7YCbPEzWH6g"],
-  ["the beatles", "UCc4K7bAqpdBP8jh1j9XZAww"]
-]);
-
 function decodeSearchText(value) {
   return String(value ?? "").replace(/&(amp|apos|quot|lt|gt|#39);/gi, (entity) => ({
     "&amp;": "&", "&apos;": "'", "&quot;": '"', "&lt;": "<", "&gt;": ">", "&#39;": "'"
@@ -143,43 +136,71 @@ function includesPhrase(text, phrase) {
   return Boolean(phrase) && ` ${normalizeMatchText(text)} `.includes(` ${phrase} `);
 }
 
+const featuredCredit = /\s*(?:\(\s*|\[\s*|[-–—]\s*|\s+)(?:featuring|feat|ft)\.?\s+/i;
+const artistSeparator = /\s*(?:,|;|\s[&×x]\s)\s*/i;
+
+function matchesArtistChannel(channelName, artistNames) {
+  const name = normalizeMatchText(channelName);
+  const compactName = name.replaceAll(" ", "");
+  return artistNames.some((artist) =>
+    name === artist || name === `${artist} topic` ||
+    compactName === `${artist.replaceAll(" ", "")}vevo`
+  );
+}
+
 async function findSongVideos({ title, artist }) {
-  const songName = normalizeMatchText(title);
-  const artistName = normalizeMatchText(artist);
-  const artistChannelId = artistChannels.get(artistName);
-  const quotedTitle = `"${title.replaceAll('"', '')}"`;
-  const query = `${quotedTitle} "${artist.replaceAll('"', '')}"`;
-  const [general, official] = await Promise.all([
-    searchYoutubeVideosByQuery({ query, maxResults: 15 }),
-    artistChannelId
-      ? searchYoutubeVideosByQuery({ query: quotedTitle, channelId: artistChannelId }).catch(() => ({ items: [] }))
-      : { items: [] }
-  ]);
-  if (general.warning) return general;
+  const [trackTitle, featuredArtists] = title.split(featuredCredit, 2);
+  const [leadArtist, ...otherArtists] = artist.split(featuredCredit);
+  const creditedArtists = [leadArtist, ...otherArtists, featuredArtists?.replace(/[)\]]$/, "")]
+    .filter(Boolean)
+    .flatMap((credit) => [credit, ...credit.split(artistSeparator)])
+    .map((credit) => credit.trim())
+    .filter(Boolean);
+  const artistNames = [...new Set(creditedArtists.map(normalizeMatchText).filter(Boolean))];
+  const songName = normalizeMatchText(trackTitle);
+  const quotedTitle = `"${trackTitle.trim().replace(/["|]/g, "")}"`;
+  const queryFor = (credit) => `${quotedTitle} ${credit.trim().replace(/["|]/g, "")}`;
+  const primaryQuery = queryFor(leadArtist);
+  const primary = await searchYoutubeVideosByQuery({
+    query: primaryQuery, maxResults: 15, syndicatedOnly: false
+  });
+  if (primary.warning) return primary;
 
   const matches = new Map();
-  for (const item of [...official.items, ...general.items]) {
-    const artistChannel = Boolean(artistChannelId) && item.channelId === artistChannelId;
-    const videoTitle = decodeSearchText(item.title);
-    const channelTitle = decodeSearchText(item.channelTitle);
-    if (!includesPhrase(videoTitle, songName)) continue;
-    if (!artistChannel && !includesPhrase(videoTitle, artistName) && !includesPhrase(channelTitle, artistName)) continue;
-    const channelName = normalizeMatchText(channelTitle);
-    const artistNameMatch = !artistChannelId && Boolean(artistName) &&
-      (channelName === artistName || channelName === `${artistName} topic`);
-    matches.set(item.videoId, { ...item, title: videoTitle, channelTitle, artistChannel, artistNameMatch });
+  function addMatches(videos) {
+    for (const item of videos) {
+      const videoTitle = decodeSearchText(item.title);
+      const channelTitle = decodeSearchText(item.channelTitle);
+      if (!includesPhrase(videoTitle, songName)) continue;
+      const artistNameMatch = matchesArtistChannel(channelTitle, artistNames);
+      if (!artistNameMatch && !artistNames.some((name) =>
+        includesPhrase(videoTitle, name) || includesPhrase(channelTitle, name)
+      )) continue;
+      matches.set(item.videoId, { ...item, title: videoTitle, channelTitle, artistNameMatch });
+    }
+  }
+
+  addMatches(primary.items);
+  if (![...matches.values()].some((item) => item.artistNameMatch)) {
+    const fallbackCredit = creditedArtists.find((credit) => normalizeMatchText(credit) !== normalizeMatchText(leadArtist));
+    const fallback = await searchYoutubeVideosByQuery({
+      query: fallbackCredit ? queryFor(fallbackCredit) : primaryQuery,
+      order: "viewCount",
+      maxResults: 15,
+      syndicatedOnly: false
+    }).catch(() => ({ items: [] }));
+    addMatches(fallback.items);
   }
 
   const details = await fetchVideoDetails(process.env.YOUTUBE_API_KEY, [...matches.keys()], "statistics")
     .catch(() => []);
   const viewsById = new Map(details.map(({ id, statistics }) => [id, Number(statistics?.viewCount ?? NaN)]));
-  const items = [...matches.values()].map(({ videoId, ...item }) => {
-    const viewCount = viewsById.get(videoId);
-    return { videoId, ...item, viewCount: Number.isSafeInteger(viewCount) && viewCount >= 0 ? viewCount : null };
+  const items = [...matches.values()].map((item) => {
+    const viewCount = viewsById.get(item.videoId);
+    return { ...item, viewCount: Number.isSafeInteger(viewCount) && viewCount >= 0 ? viewCount : null };
   });
 
   items.sort((a, b) =>
-    Number(b.artistChannel) - Number(a.artistChannel) ||
     Number(b.artistNameMatch) - Number(a.artistNameMatch) ||
     (b.viewCount ?? -1) - (a.viewCount ?? -1)
   );

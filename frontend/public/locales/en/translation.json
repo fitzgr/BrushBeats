@@ -439,8 +439,8 @@
       "loading": "Finding matching videos…",
       "error": "YouTube search is unavailable. Close this panel and try again.",
       "empty": "No matching videos were found. Choose another song.",
-      "noArtistChannel": "No confirmed artist-channel upload was found in these results.",
-      "artistChannel": "Artist channel",
+      "noArtistNameMatch": "No uploader name matched the credited artist in these results.",
+      "artistNameMatch": "Artist name match",
       "unknownUploader": "Unknown uploader",
       "queueVideo": "Queue {{title}} from {{uploader}}"
     },

@@ -3,13 +3,11 @@ const { test } = require("node:test");
 const axios = require("axios");
 const { findSongVideos } = require("../src/services/youtubeService");
 
-const duaLipaChannel = "UC-J-KZfRV8c13fOCkhXdLiQ";
-
-function video(videoId, title, channelTitle, channelId = channelTitle) {
-  return { id: { videoId }, snippet: { title, channelTitle, channelId } };
+function video(videoId, title, channelTitle) {
+  return { id: { videoId }, snippet: { title, channelTitle } };
 }
 
-function mockYoutube(t, { general, targeted = [], counts = {}, statisticsError }) {
+function mockYoutube(t, { search, counts = {}, statisticsError }) {
   const previousKey = process.env.YOUTUBE_API_KEY;
   process.env.YOUTUBE_API_KEY = "test-key";
   t.after(() => {
@@ -19,7 +17,9 @@ function mockYoutube(t, { general, targeted = [], counts = {}, statisticsError }
 
   return t.mock.method(axios, "get", async (url, { params }) => {
     if (url.endsWith("/search")) {
-      return { data: { items: params.channelId ? targeted : general } };
+      assert.equal(params.videoEmbeddable, "true");
+      assert.equal(params.videoSyndicated, undefined);
+      return { data: { items: search(params) } };
     }
     assert.equal(params.part, "statistics");
     if (statisticsError) throw statisticsError;
@@ -29,57 +29,59 @@ function mockYoutube(t, { general, targeted = [], counts = {}, statisticsError }
   });
 }
 
-test("searches Dua Lipa's channel directly and sorts each result group by views", async (t) => {
-  const official = video("official", "Dua Lipa - Levitating", "Dua Lipa", duaLipaChannel);
+test("ranks both credited artists ahead of third-party uploads and sorts by views within groups", async (t) => {
   const get = mockYoutube(t, {
-    general: [
-      video("cover", "Dua Lipa - Levitating (Cover)", "Cover channel"),
-      official,
-      video("remix", "Dua Lipa - Levitating (Remix)", "Remix channel"),
-      video("unrelated", "Dua Lipa - Houdini", "Dua Lipa", duaLipaChannel)
-    ],
-    targeted: [official, video("lyric", "Levitating (Lyric Video)", "Dua Lipa", duaLipaChannel)],
-    counts: { official: 8, lyric: 120, cover: 400, remix: 900 }
+    search(params) {
+      assert.equal(params.q, '"Uptown Funk" Mark Ronson');
+      return [
+        video("cover", "Uptown Funk - Mark Ronson ft Bruno Mars (Cover)", "Cover channel"),
+        video("official", "Mark Ronson - Uptown Funk (Official Video) ft. Bruno Mars", "MarkRonsonVEVO"),
+        video("live", "Uptown Funk (Live)", "Bruno Mars"),
+        video("unrelated", "Bruno Mars - 24K Magic", "Bruno Mars")
+      ];
+    },
+    counts: { official: 80, live: 30, cover: 900 }
   });
 
-  const { items } = await findSongVideos({ title: "Levitating", artist: "Dua Lipa" });
-  assert.deepEqual(items.map(({ videoId, artistChannel, viewCount }) => [videoId, artistChannel, viewCount]), [
-    ["lyric", true, 120],
-    ["official", true, 8],
-    ["remix", false, 900],
-    ["cover", false, 400]
+  const { items } = await findSongVideos({ title: "Uptown Funk (feat. Bruno Mars)", artist: "Mark Ronson" });
+  assert.deepEqual(items.map(({ videoId, artistNameMatch, viewCount }) => [videoId, artistNameMatch, viewCount]), [
+    ["official", true, 80],
+    ["live", true, 30],
+    ["cover", false, 900]
   ]);
-  assert.equal(get.mock.calls[1].arguments[1].params.channelId, duaLipaChannel);
-  assert.equal(get.mock.calls[1].arguments[1].params.q, '"Levitating"');
-  assert.equal(get.mock.callCount(), 3);
+  assert.equal(get.mock.callCount(), 2);
 });
 
-test("exact artist-name and Topic channels rank above covers without a verified badge", async (t) => {
+test("uses a view-ranked search with another credited artist when relevance finds only third parties", async (t) => {
+  const cover = video("cover", "Artist One ft Artist Two - Example Song", "Artist One Covers");
   mockYoutube(t, {
-    general: [
-      video("cover", "Example Artist - Example Song", "Example Artist Covers"),
-      video("artist", "Example Song", "Example Artist"),
-      video("topic", "Example Song", "Example Artist - Topic"),
-      video("unknown", "Example Artist - Example Song", "Another Channel")
-    ],
-    counts: { cover: 900, artist: 250, topic: 1 }
+    search({ q, order }) {
+      if (!order) {
+        assert.equal(q, '"Example Song" Artist One');
+        return [cover];
+      }
+      assert.equal(q, '"Example Song" Artist Two');
+      assert.equal(order, "viewCount");
+      return [video("topic", "Example Song", "Artist Two - Topic"), cover];
+    },
+    counts: { cover: 900, topic: 1 }
   });
 
-  const { items } = await findSongVideos({ title: "Example Song", artist: "Example Artist" });
-  assert.deepEqual(items.map(({ videoId }) => videoId), ["artist", "topic", "cover", "unknown"]);
-  assert.equal(items.some(({ artistChannel }) => artistChannel), false);
-  assert.equal(items.at(-1).viewCount, null);
+  const { items } = await findSongVideos({ title: "Example Song", artist: "Artist One feat. Artist Two" });
+  assert.deepEqual(items.map(({ videoId }) => videoId), ["topic", "cover"]);
 });
 
-test("keeps official results available when video statistics fail", async (t) => {
+test("keeps an exact band-name match when statistics are unavailable", async (t) => {
   mockYoutube(t, {
-    general: [video("cover", "Dua Lipa - Levitating", "Cover channel")],
-    targeted: [video("official", "Levitating", "Dua Lipa", duaLipaChannel)],
+    search: () => [
+      video("cover", "Song Name - Artist & the Band", "Covers"),
+      video("artist", "Song Name", "Artist & the Band")
+    ],
     statisticsError: new Error("statistics unavailable")
   });
 
-  const { items } = await findSongVideos({ title: "Levitating", artist: "Dua Lipa" });
+  const { items } = await findSongVideos({ title: "Song Name", artist: "Artist & the Band" });
   assert.deepEqual(items.map(({ videoId, viewCount }) => [videoId, viewCount]), [
-    ["official", null], ["cover", null]
+    ["artist", null], ["cover", null]
   ]);
 });

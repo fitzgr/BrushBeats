@@ -48,7 +48,7 @@ export default function SongVideoPicker({ song, onClose, onChoose }) {
           {!result && t("music.videoPicker.loading")}
           {result?.warning && t("music.videoPicker.error")}
           {result && !result.warning && !videos.length && t("music.videoPicker.empty")}
-          {videos.length > 0 && !videos.some((video) => video.artistChannel) && t("music.videoPicker.noArtistChannel")}
+          {videos.length > 0 && !videos.some((video) => video.artistNameMatch) && t("music.videoPicker.noArtistNameMatch")}
         </div>
         <ul className="song-video-results">
           {videos.map((video) => {
@@ -58,7 +58,7 @@ export default function SongVideoPicker({ song, onClose, onChoose }) {
                 {video.thumbnailUrl && <img src={video.thumbnailUrl} alt="" loading="lazy" width="96" height="54" />}
                 <div className="song-video-details">
                   <strong>{uploader}</strong>
-                  {video.artistChannel && <span className="song-video-channel-label">{t("music.videoPicker.artistChannel")}</span>}
+                  {video.artistNameMatch && <span className="song-video-channel-label">{t("music.videoPicker.artistNameMatch")}</span>}
                   <span className="song-video-title">{video.title}</span>
                   {Number.isSafeInteger(video.viewCount) && video.viewCount >= 0 && (
                     <span className="song-video-views">{t("music.videoPicker.views", { count: video.viewCount })}</span>
