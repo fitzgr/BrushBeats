@@ -185,6 +185,15 @@ BrushBeats relies on GA4 client-side tracking and can use GA-native report shari
 3. Use the registered `ga4-admin` MCP connector for authorized monitoring. Production remains read-only; development configuration writes require explicit local approval.
 4. Validate the actual deployment, network requests, consent behavior and GA4 event collection before production promotion. The legacy site's existing configuration does not automatically change when a Git branch is reconciled.
 
+### Routine reminder analytics (development)
+
+Commit `de4c47e` adds privacy-safe reminder analytics through the existing consent-gated `trackEvent` path and hostname-selected GA4 destination. On the development host, events are sent to the existing Dev property `567114852` (`G-GH6EXCTYL4`); the reporting API discovers event names dynamically, so the `ga4-admin` MCP required no code, API, configuration, or version change.
+
+- Configuration events: `routine_reminder_settings_opened`, `routine_reminder_added`, `routine_reminder_removed`, `routine_reminder_enabled_changed`, `routine_reminder_frequency_changed`, `routine_reminder_message_set`, and `routine_reminder_message_cleared`.
+- Display event: `routine_reminders_shown`.
+- Allowed parameters are limited to aggregate slot/configured/enabled/shown counts, low-cardinality entry point, frequency and reminder-slot categories, and boolean state. Reminder text and schedule times are not sent.
+- Before production promotion, verify the canonical Dev deployment, analytics consent behavior, and receipt of these events in the Dev GA4 property. Confirm that no reminder content or schedule values appear in payloads, and confirm the production property remains unchanged. This verification and promotion are outstanding; the `de4c47e` changes are development-only and have not been promoted to production.
+
 
 ## Branded Neon Auth verification-code emails (Dev)
 
