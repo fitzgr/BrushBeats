@@ -739,9 +739,7 @@ function App() {
         hygienistFocusModes: normalizedModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
-    flossFocusAdjustmentSeconds,
       flossFocusAdjustmentSeconds,
-        flossFocusAdjustmentSeconds,
         userId: activeHouseholdUser?.userId || null,
         savedAt: Date.now()
       });
@@ -1104,7 +1102,6 @@ function App() {
       hygienistFocusModes,
       brushDurationSeconds,
       flossSecondsPerEdge,
-    flossFocusAdjustmentSeconds,
       flossFocusAdjustmentSeconds,
       userId: activeHouseholdUser?.userId || null,
       savedAt: Date.now()
@@ -1141,7 +1138,6 @@ function App() {
       hygienistFocusModes,
       brushDurationSeconds,
       flossSecondsPerEdge,
-    flossFocusAdjustmentSeconds,
       flossFocusAdjustmentSeconds,
       savedAt: Date.now()
     });
@@ -2350,9 +2346,7 @@ function App() {
         hygienistFocusModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
-    flossFocusAdjustmentSeconds,
       flossFocusAdjustmentSeconds,
-        flossFocusAdjustmentSeconds,
         savedAt: Date.now()
       };
 
@@ -2372,9 +2366,7 @@ function App() {
         hygienistFocusModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
-    flossFocusAdjustmentSeconds,
       flossFocusAdjustmentSeconds,
-        flossFocusAdjustmentSeconds,
         savedAt: sessionToSave.savedAt
       });
       saveLastSession(sessionToSave);
