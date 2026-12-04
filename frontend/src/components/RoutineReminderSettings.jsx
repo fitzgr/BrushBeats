@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
-export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled }) {
+export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = 2, onDisplaySecondsChange }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
@@ -43,6 +43,14 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
     >
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
       <div className="routine-reminder-settings-fields">
+        <label style={{display:"block",width:"100%",maxWidth:"24rem"}}>
+          <span>Reminder display time: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></span>
+          <input type="range" min="1" max="4" step="1" value={displaySeconds}
+            onChange={event => onDisplaySecondsChange?.(Number(event.target.value))}
+            style={{display:"block",width:"100%"}} aria-label="Seconds per reminder" />
+          <span aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:".8rem"}}><span>1s</span><span>2s</span><span>3s</span><span>4s</span></span>
+          <small>Each reminder stays visible for this long before the next one appears.</small>
+        </label>
         {settings.map((reminder, index) => (
           <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
@@ -95,7 +103,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             {t("settings.routineReminder.add", { defaultValue: "Add reminder" })}
           </button>
         )}
-        <p className="form-note">{t("settings.routineReminder.note", { defaultValue: "Up to five reminders appear together when you finish brushing. These are not scheduled notifications." })}</p>
+        <p className="form-note">{t("settings.routineReminder.note", { defaultValue: "Up to five reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications." })}</p>
         {!storageEnabled && <p className="form-note">{t("settings.routineReminder.storageOff", { defaultValue: "Session storage is off. These reminders will last until you reload or close the page." })}</p>}
       </div>
     </details>
