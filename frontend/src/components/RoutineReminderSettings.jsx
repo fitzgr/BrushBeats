@@ -64,7 +64,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
         {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
           <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
-            <label style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: ".4rem", width: "100%" }}>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "flex-start", gap: ".4rem", width: "100%" }}>
               <span>{t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}</span>
               <input type="checkbox" checked={reminder.enabled} onChange={(event) => edit(index, { enabled: event.target.checked })} />
             </label>
@@ -78,9 +78,9 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
                 </span>
               </div>
             </label>
-            <label style={{ display: "block", opacity: reminder.enabled ? 1 : 0.6 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: ".6rem", flexWrap: "wrap", opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.frequency", { defaultValue: "When to show it" })}</span>
-              <select disabled={!reminder.enabled} style={{ display: "block", width: "auto", maxWidth: "100%", minWidth: 0 }} value={reminder.frequency} onChange={(event) => edit(index, { frequency: event.target.value })}>
+              <select disabled={!reminder.enabled} style={{ display: "inline-block", width: "auto", maxWidth: "100%", minWidth: 0 }} value={reminder.frequency} onChange={(event) => edit(index, { frequency: event.target.value })}>
                 <option value="morning">{t("settings.routineReminder.morning", { defaultValue: "Mornings only" })}</option>
                 <option value="evening">{t("settings.routineReminder.evening", { defaultValue: "Evenings only" })}</option>
                 <option value="always">{t("settings.routineReminder.always", { defaultValue: "Every time" })}</option>
