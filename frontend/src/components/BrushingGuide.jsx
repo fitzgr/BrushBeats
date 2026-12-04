@@ -1375,7 +1375,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
           return (
             <path
               key={`floss-half-${side}`}
-              className={`tooth-face floss-tooth-half floss-${side}-half${done ? " clean" : ""}${extendPending ? " extend-pending" : ""}${active ? " active-surface floss-active-contact" : ""}${countdownHighlightsTooth || countdownSurface === surface ? " countdown-highlight" : ""}${countdownFlashClass}`}
+              className={`tooth-face ${surface === "front" ? "front-face" : "back-face"} floss-tooth-half floss-${side}-half${done ? " clean" : ""}${extendPending ? " extend-pending" : ""}${active ? " active-surface floss-active-contact" : ""}${countdownHighlightsTooth || countdownSurface === surface ? " countdown-highlight" : ""}${countdownFlashClass}`}
               d={toothShape.path}
               clipPath={`url(#${toothId}-${side}-half)`}
             />
