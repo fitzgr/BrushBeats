@@ -7,14 +7,23 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
+  const [drafts, setDrafts] = useState({});
+  const draftFor = (index) => drafts[index] || settings[index];
+  const isDirty = (index) => JSON.stringify(draftFor(index)) !== JSON.stringify(settings[index]);
+  const edit = (index, patch) => {
+    setDrafts(current => ({ ...current, [index]: { ...(current[index] || settings[index]), ...patch } }));
+    setFeedback(current => ({ ...current, [index]: "" }));
+  };
   const confirmChange = (index, result) => setFeedback((current) => ({ ...current, [index]: result === "saved" ? "✓ Saved on this device" : "✓ Applied for this visit (not saved)" }));
   useEffect(() => {
     if (startOpen) summaryRef.current?.focus();
   }, [startOpen]);
 
-  const update = (index, patch) => {
+  const save = (index) => {
     const previous = settings[index];
-    const next = settings.map((item, i) => i === index ? { ...item, ...patch } : item);
+    const draft = draftFor(index);
+    const patch = draft;
+    const next = settings.map((item, i) => i === index ? draft : item);
     if (patch.enabled !== undefined && patch.enabled !== previous.enabled) {
       trackRoutineReminderEvent("routine_reminder_enabled_changed", next, { enabled: patch.enabled });
     }
@@ -28,6 +37,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
       if (wasSet && !isSet) trackRoutineReminderEvent("routine_reminder_message_cleared", next);
     }
     const result = onChange(next);
+    setDrafts(current => { const updated = { ...current }; delete updated[index]; return updated; });
     confirmChange(index, result);
   };
 
@@ -51,26 +61,26 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           <span aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:".8rem"}}><span>1s</span><span>2s</span><span>3s</span><span>4s</span></span>
           <small>Each reminder stays visible for this long before the next one appears.</small>
         </label>
-        {settings.map((reminder, index) => (
+        {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
           <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
             <label>
-              <input type="checkbox" checked={reminder.enabled} onChange={(event) => update(index, { enabled: event.target.checked })} />
+              <input type="checkbox" checked={reminder.enabled} onChange={(event) => edit(index, { enabled: event.target.checked })} />
               {t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}
             </label>
             <label style={{ display: "block", width: "100%", minWidth: 0, opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.message", { defaultValue: "Reminder message" })}</span>
-              <textarea rows={2} disabled={!reminder.enabled} maxLength={MAX_REMINDER_LENGTH} value={reminder.message} onChange={(event) => update(index, { message: event.target.value })} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", resize: "vertical" }} />
+              <textarea rows={2} disabled={!reminder.enabled} maxLength={MAX_REMINDER_LENGTH} value={reminder.message} onChange={(event) => edit(index, { message: event.target.value })} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", resize: "vertical" }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".75rem", flexWrap: "wrap" }}>
                 <small aria-label="Characters remaining">{MAX_REMINDER_LENGTH - reminder.message.length}/{MAX_REMINDER_LENGTH}</small>
                 <span role="status" aria-live="polite" style={{ fontSize: ".85rem", fontWeight: 600, color: feedback[index] ? "var(--color-success, #237a46)" : "inherit" }}>
-                  {feedback[index] || (storageEnabled ? "Changes save automatically" : "Changes last for this visit")}
+                  {feedback[index]}
                 </span>
               </div>
             </label>
             <label style={{ display: "block", opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.frequency", { defaultValue: "When to show it" })}</span>
-              <select disabled={!reminder.enabled} style={{ display: "block", width: "auto", maxWidth: "100%", minWidth: 0 }} value={reminder.frequency} onChange={(event) => update(index, { frequency: event.target.value })}>
+              <select disabled={!reminder.enabled} style={{ display: "block", width: "auto", maxWidth: "100%", minWidth: 0 }} value={reminder.frequency} onChange={(event) => edit(index, { frequency: event.target.value })}>
                 <option value="morning">{t("settings.routineReminder.morning", { defaultValue: "Mornings only" })}</option>
                 <option value="evening">{t("settings.routineReminder.evening", { defaultValue: "Evenings only" })}</option>
                 <option value="always">{t("settings.routineReminder.always", { defaultValue: "Every time" })}</option>
@@ -79,28 +89,36 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             {reminder.frequency === "morning" && (
               <label>
                 <span>{t("settings.routineReminder.morningEnd", { defaultValue: "Morning ends at" })}</span>
-                <input type="time" disabled={!reminder.enabled} value={reminder.morningEnd} onChange={(event) => update(index, { morningEnd: event.target.value })} />
+                <input type="time" disabled={!reminder.enabled} value={reminder.morningEnd} onChange={(event) => edit(index, { morningEnd: event.target.value })} />
               </label>
             )}
             {reminder.frequency === "evening" && (
               <label>
                 <span>{t("settings.routineReminder.cutoff", { defaultValue: "Evening starts at" })}</span>
-                <input type="time" disabled={!reminder.enabled} value={reminder.eveningStart} onChange={(event) => update(index, { eveningStart: event.target.value })} />
+                <input type="time" disabled={!reminder.enabled} value={reminder.eveningStart} onChange={(event) => edit(index, { eveningStart: event.target.value })} />
               </label>
             )}
             {!reminder.enabled && <p className="form-note">Reminder off — your message and timing are kept.</p>}
+            <div style={{ display: "flex", gap: ".75rem", alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" className="action-btn" disabled={!isDirty(index)} onClick={() => save(index)}>Save reminder</button>
+              {isDirty(index) && <small role="status">Unsaved changes</small>}
+            </div>
             <button type="button" className="action-btn secondary" onClick={() => {
               const next = settings.filter((_, i) => i !== index);
+              setDrafts({});
+              setFeedback({});
               trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
               onChange(next);
             }}>
               {t("settings.routineReminder.remove", { defaultValue: "Remove reminder" })}
             </button>
           </fieldset>
-        ))}
+        ); })}
         {settings.length < MAX_ROUTINE_REMINDERS && (
           <button type="button" className="action-btn secondary" onClick={() => {
             const next = [...settings, { ...DEFAULT_ROUTINE_REMINDER, enabled: true }];
+            setDrafts({});
+            setFeedback({});
             trackRoutineReminderEvent("routine_reminder_added", next);
             onChange(next);
           }}>
