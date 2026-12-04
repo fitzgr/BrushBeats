@@ -6986,3 +6986,37 @@ select {
     overflow: hidden;
   }
 }
+
+/* Tappable half-second increments below flossing timing sliders. */
+.floss-slider-mark-buttons {
+  position: relative;
+  height: 1.9rem;
+  margin: 0 0.45rem 0.3rem;
+}
+.floss-slider-mark-button {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  width: 1.45rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.floss-slider-mark-button.selected {
+  background: rgba(202, 95, 22, 0.14);
+  color: #8a3d08;
+}
+.floss-slider-mark-button:focus-visible {
+  outline: 2px solid #8a3d08;
+  outline-offset: 2px;
+}
+.floss-slider-mark-button:disabled {
+  cursor: not-allowed;
+}
