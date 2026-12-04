@@ -133,34 +133,30 @@ export function buildSegments(topTeeth, bottomTeeth, startSegmentKey = null, opt
   return orderedSegments;
 }
 
-// Floss both contacts of each tooth, then snake around the mouth:
-// keep the starting jaw and direction, and flip to the other jaw on
-// the same side of the mouth rather than jumping across the arch.
-export function buildFlossingSegments(segments) {
-  const result = [];
+// Floss in one continuous perimeter loop. A flossing start is determined
+// only by jaw and viewer-facing side (four corners); brushing surface is ignored.
+// The first contact of each tooth is the outside contact in the travel direction.
+export function buildFlossingSegments(segments, startSegmentKey = null) {
+  const parsed = parseStartSegmentKey(startSegmentKey);
+  const first = parsed || parseStartSegmentKey(segments[0]?.key);
+  const startingJaw = first?.jaw || "top";
+  const startingSide = first?.side || "left";
   const jawIndices = new Map();
   for (const segment of segments) {
     if (!jawIndices.has(segment.jaw)) jawIndices.set(segment.jaw, new Set());
-    for (const mapIndex of segment.mapIndices) {
-      jawIndices.get(segment.jaw).add(mapIndex);
-    }
+    for (const index of segment.mapIndices) jawIndices.get(segment.jaw).add(index);
   }
-  const arches = Array.from(jawIndices, ([jaw, indices]) => [jaw, [...indices]])
-    .filter(([, indices]) => indices.length);
-  const firstDirectionalArch = arches.find(([, indices]) => indices.length > 1);
-  const startsLeft = firstDirectionalArch
-    ? firstDirectionalArch[1][1] > firstDirectionalArch[1][0]
-    : !segments[0]?.key.endsWith("-right");
-
-  arches.forEach(([jaw, indices], archIndex) => {
-    const leftToRight = archIndex % 2 === 0 ? startsLeft : !startsLeft;
-    const orderedIndices = [...indices].sort((a, b) => leftToRight ? a - b : b - a);
-    // Upper and lower displayed contact halves are mirrored. Match the
-    // contact order to the actual travel direction on each arch.
+  const result = [];
+  const jawOrder = [startingJaw, oppositeJaw(startingJaw)];
+  jawOrder.forEach((jaw, archIndex) => {
+    const indices = [...(jawIndices.get(jaw) || [])];
+    const leftToRight = archIndex === 0 ? startingSide === "left" : startingSide === "right";
+    indices.sort((a, b) => leftToRight ? a - b : b - a);
+    // The display's left/right halves are mirrored between the two jaws.
     const firstSurface = jaw === "top"
       ? (leftToRight ? "back" : "front")
       : (leftToRight ? "front" : "back");
-    for (const mapIndex of orderedIndices) {
+    for (const mapIndex of indices) {
       for (const surface of [firstSurface, oppositeSurface(firstSurface)]) {
         result.push({
           key: `floss-${surface}-${jaw}-${mapIndex}`,
