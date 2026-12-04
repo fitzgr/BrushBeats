@@ -61,7 +61,12 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             <label style={{ display: "block", width: "100%", minWidth: 0, opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.message", { defaultValue: "Reminder message" })}</span>
               <textarea rows={2} disabled={!reminder.enabled} maxLength={MAX_REMINDER_LENGTH} value={reminder.message} onChange={(event) => update(index, { message: event.target.value })} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", resize: "vertical" }} />
-              <small aria-live="polite">{MAX_REMINDER_LENGTH - reminder.message.length}/{MAX_REMINDER_LENGTH}</small>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: ".75rem", flexWrap: "wrap" }}>
+                <small aria-label="Characters remaining">{MAX_REMINDER_LENGTH - reminder.message.length}/{MAX_REMINDER_LENGTH}</small>
+                <span role="status" aria-live="polite" style={{ fontSize: ".85rem", fontWeight: 600, color: feedback[index] ? "var(--color-success, #237a46)" : "inherit" }}>
+                  {feedback[index] || (storageEnabled ? "Changes save automatically" : "Changes last for this visit")}
+                </span>
+              </div>
             </label>
             <label style={{ display: "block", opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.frequency", { defaultValue: "When to show it" })}</span>
@@ -84,7 +89,6 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
               </label>
             )}
             {!reminder.enabled && <p className="form-note">Reminder off — your message and timing are kept.</p>}
-            {feedback[index] && <p className="form-note" role="status">{feedback[index]}</p>}
             <button type="button" className="action-btn secondary" onClick={() => {
               const next = settings.filter((_, i) => i !== index);
               trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
