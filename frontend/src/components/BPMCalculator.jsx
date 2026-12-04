@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { estimateFlossingBaseSeconds } from "../lib/brushingTimeline";
+import { FLOSSING_SLIDERS, formatFlossingSliderValue, getFlossingSliderMarks, getFlossingSliderPosition } from "../lib/flossingSliderConfig";
 
 function BPMCalculator({
   brushingHand,
@@ -150,61 +151,53 @@ function BPMCalculator({
       <div className="controls-grid">
         {[
           {
-            id: "floss-edge",
+            ...FLOSSING_SLIDERS[0],
             label: t("settings.flossEdgeTime", { defaultValue: "Time per tooth edge" }),
             value: flossSecondsPerEdge,
-            min: 2,
-            max: 6,
-            onChange: onFlossSecondsPerEdgeChange,
-            prefix: ""
+            onChange: onFlossSecondsPerEdgeChange
           },
           {
-            id: "floss-focus",
-            label: "Flossing Focus Adjustment",
+            ...FLOSSING_SLIDERS[1],
+            label: "Focus Areas time adjustment",
             value: flossFocusAdjustmentSeconds,
-            min: 0,
-            max: 5,
-            onChange: onFlossFocusAdjustmentSecondsChange,
-            prefix: "+"
+            onChange: onFlossFocusAdjustmentSecondsChange
           }
         ].map((setting) => {
-          const marks = Array.from(
-            { length: Math.round((setting.max - setting.min) / 0.5) + 1 },
-            (_, index) => setting.min + index * 0.5
-          );
+          const marks = getFlossingSliderMarks(setting);
           return (
             <div className="tooth-count-control" key={setting.id}>
-              <div className="slider-label-row">
+              <div className="slider-label-row floss-slider-label-row">
                 <label htmlFor={setting.id}>{setting.label}</label>
-                <strong className="slider-value-badge">{setting.prefix}{setting.value.toFixed(1)} s</strong>
+                <strong className="slider-value-badge">{formatFlossingSliderValue(setting.value, setting)}</strong>
               </div>
               <span className="tooth-range-shell">
                 <input id={setting.id} className="tooth-range-input" type="range"
-                  min={setting.min} max={setting.max} step="0.5"
+                  min={setting.min} max={setting.max} step={setting.step}
                   value={setting.value} disabled={isBrushControlsLocked}
+                  aria-label={setting.label}
                   onChange={(event) => setting.onChange?.(Number(event.target.value))} />
                 <span className="tooth-range-ticks" aria-hidden="true">
                   {marks.map((mark) => (
-                    <span key={mark} className="tooth-range-tick"
-                      style={{ left: `${((mark - setting.min) / (setting.max - setting.min)) * 100}%` }} />
+                    <span key={mark} className={`tooth-range-tick${setting.value === mark ? " selected" : ""}`}
+                      style={{ left: `${getFlossingSliderPosition(mark, setting)}%` }} />
                   ))}
                 </span>
               </span>
-              <div className="floss-slider-mark-buttons" aria-label={`${setting.label} quick selections`}>
+              <div className="floss-slider-scale" aria-label={`${setting.label} values`}>
                 {marks.map((mark) => (
                   <button key={mark} type="button"
                     className={`floss-slider-mark-button${setting.value === mark ? " selected" : ""}`}
-                    style={{ left: `${((mark - setting.min) / (setting.max - setting.min)) * 100}%` }}
+                    style={{ left: `${getFlossingSliderPosition(mark, setting)}%` }}
                     disabled={isBrushControlsLocked}
-                    aria-label={`${setting.label}: ${setting.prefix}${mark} seconds`}
+                    aria-label={`${setting.label}: ${formatFlossingSliderValue(mark, setting)} seconds`}
                     aria-pressed={setting.value === mark}
                     onClick={() => setting.onChange?.(mark)}>
-                    {Number.isInteger(mark) ? `${setting.prefix}${mark}` : ""}
+                    {formatFlossingSliderValue(mark, setting)}
                   </button>
                 ))}
               </div>
               {setting.id === "floss-focus" && (
-                <span>Extra time applies only to tooth edges marked as Focus Areas.</span>
+                <span className="floss-slider-help">Additional time applies only to the selected tooth edges marked as Focus Areas.</span>
               )}
             </div>
           );
@@ -215,7 +208,7 @@ function BPMCalculator({
           edges: totalTeeth * 2
         })}</p>
         <p>{t("settings.flossTimingHint", { defaultValue: "Use two or three gentle C-shaped cleaning strokes on each side. Choose a comfortable pace. Extra Care and the countdown may add time." })}</p>
-      </section>
+      </div>
 
       <p className="form-note">{t("settings.formNote")}</p>
 

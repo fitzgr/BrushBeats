@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSegments, buildFlossingSegments, buildBrushingSessionTimeline, estimateFlossingBaseSeconds, normalizeFlossEdgeSeconds } from "./brushingTimeline.js";
+import { buildSegments, buildFlossingSegments, buildBrushingSessionTimeline, estimateFlossingBaseSeconds, normalizeFlossEdgeSeconds, normalizeFlossFocusAdjustmentSeconds } from "./brushingTimeline.js";
 
 test("floss edge slider uses exact durations, both sides and movement allowances", () => {
   for (const [top,bottom] of [[14,14],[16,16],[0,5],[4,0],[1,1],[0,0]]) {
-    for (const seconds of [2,2.5,3,6]) {
+    for (const seconds of [2,3,4,6]) {
       for (const extendEnabled of [false,true]) {
         const segments = buildFlossingSegments(buildSegments(top,bottom));
         const timeline = buildBrushingSessionTimeline({segments,secondsPerTooth:seconds,flossing:true,extendEnabled});
@@ -19,23 +19,36 @@ test("floss edge slider uses exact durations, both sides and movement allowances
   assert.equal(estimateFlossingBaseSeconds(14,14,3),182);
 });
 
-test("extra focus does not shorten ordinary floss edges", () => {
+test("focus adjustment adds time only to the selected tooth edges", () => {
   const segments = buildFlossingSegments(buildSegments(14,14));
-  const focusModes = new Map([["top:0","both"]]);
-  const normal = buildBrushingSessionTimeline({segments,secondsPerTooth:3,flossing:true,focusModes});
-  assert.equal(normal.at(-1).endsAt,185);
-  assert.equal(normal.filter(e=>e.type==="tooth" && e.durationSeconds===4.5).length,2);
+  const focusModes = new Map([["top:0","front"]]);
+  const normal = buildBrushingSessionTimeline({segments,secondsPerTooth:3,flossing:true});
+  const focused = buildBrushingSessionTimeline({segments,secondsPerTooth:3,flossing:true,focusModes,flossFocusAdjustmentSeconds:2});
+  const focusedEdges = focused.filter(e => e.type === "tooth" && e.jaw === "top" && e.mapIndex === 0 && e.surface === "front");
+  assert.equal(focusedEdges.length, 1);
+  assert.equal(focusedEdges[0].durationSeconds, 5);
+  assert.equal(focused.filter(e => e.type === "tooth" && !(e.jaw === "top" && e.mapIndex === 0 && e.surface === "front")).every(e => e.durationSeconds === 3), true);
+  assert.equal(focused.at(-1).endsAt, normal.at(-1).endsAt + 2);
   const extended = buildBrushingSessionTimeline({segments,secondsPerTooth:3,flossing:true,focusModes,extendEnabled:true});
-  assert.equal(extended.filter(e=>e.type==="tooth" && e.pass==="extend").length,2);
-  assert.ok(extended.filter(e=>e.type==="tooth").every(e=>e.durationSeconds===3));
+  const extendedEdges = extended.filter(e => e.type === "tooth");
+  assert.equal(extendedEdges.length, focused.filter(e => e.type === "tooth").length);
+  assert.equal(extendedEdges.find(e => e.jaw === "top" && e.mapIndex === 0 && e.surface === "front").durationSeconds, 5);
+  assert.ok(extendedEdges.filter(e => !(e.jaw === "top" && e.mapIndex === 0 && e.surface === "front")).every(e => e.durationSeconds === 3));
 });
 
-test("slider values are bounded and migrated", () => {
+test("whole-second slider values retain their existing supported ranges and defaults", () => {
   assert.equal(normalizeFlossEdgeSeconds(undefined),3);
   assert.equal(normalizeFlossEdgeSeconds(null),3);
-  assert.equal(normalizeFlossEdgeSeconds(4.26),4.5);
+  assert.equal(normalizeFlossEdgeSeconds(4.26),4);
+  assert.equal(normalizeFlossEdgeSeconds(2.5),3);
   assert.equal(normalizeFlossEdgeSeconds(100),6);
   assert.equal(normalizeFlossEdgeSeconds(-1),2);
+  assert.equal(normalizeFlossFocusAdjustmentSeconds(undefined),2);
+  assert.equal(normalizeFlossFocusAdjustmentSeconds(2.5),3);
+  assert.equal(normalizeFlossFocusAdjustmentSeconds(100),5);
+  assert.equal(normalizeFlossFocusAdjustmentSeconds(-1),0);
+  assert.equal(estimateFlossingBaseSeconds(14,14,3),182);
+  assert.equal(estimateFlossingBaseSeconds(14,14,4),238);
 });
 
 test("flossing snakes between jaws on the same side for every rotating start", () => {

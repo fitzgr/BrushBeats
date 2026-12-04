@@ -2569,6 +2569,45 @@ function App() {
     setBrushDurationSeconds(safeDuration);
   }
 
+  function persistFlossingTimingPreference(overrides) {
+    if (storageConsent !== "granted") return;
+
+    saveStoredPreferences({
+      ...(loadStoredPreferences() || {}),
+      values,
+      filters: songFilters,
+      keyword,
+      brushingHand,
+      brushType,
+      rotatingStartEnabled,
+      rotatingStartIndex,
+      extendEnabled,
+      extendPreferenceVersion: 2,
+      brainChallengeEnabled,
+      brainChallengeNextHand,
+      overlayTheme: overlayThemeChoice,
+      hygienistFocusModes,
+      brushDurationSeconds,
+      flossSecondsPerEdge,
+      flossFocusAdjustmentSeconds,
+      userId: activeHouseholdUser?.userId || null,
+      savedAt: Date.now(),
+      ...overrides
+    });
+  }
+
+  function handleFlossSecondsPerEdgeChange(nextSeconds) {
+    const nextValue = normalizeFlossEdgeSeconds(nextSeconds);
+    setFlossSecondsPerEdge(nextValue);
+    persistFlossingTimingPreference({ flossSecondsPerEdge: nextValue });
+  }
+
+  function handleFlossFocusAdjustmentChange(nextSeconds) {
+    const nextValue = normalizeFlossFocusAdjustmentSeconds(nextSeconds);
+    setFlossFocusAdjustmentSeconds(nextValue);
+    persistFlossingTimingPreference({ flossFocusAdjustmentSeconds: nextValue });
+  }
+
   function handleProgressDashboardFilterChange(key, value) {
     setProgressDashboardFilters((current) => ({
       ...current,
@@ -2935,9 +2974,9 @@ function App() {
             bpmData={bpmData}
             brushDurationSeconds={brushDurationSeconds}
             flossSecondsPerEdge={flossSecondsPerEdge}
-            onFlossSecondsPerEdgeChange={setFlossSecondsPerEdge}
+            onFlossSecondsPerEdgeChange={handleFlossSecondsPerEdgeChange}
             flossFocusAdjustmentSeconds={flossFocusAdjustmentSeconds}
-            onFlossFocusAdjustmentSecondsChange={setFlossFocusAdjustmentSeconds}
+            onFlossFocusAdjustmentSecondsChange={handleFlossFocusAdjustmentChange}
             loading={loading.bpm}
             isMobile={device.isMobile}
           />

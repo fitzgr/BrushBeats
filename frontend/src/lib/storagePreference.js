@@ -9,7 +9,7 @@ import {
   syncLegacyStorageConsent
 } from "../db/legacyStorageMirror";
 
-import { normalizeFlossEdgeSeconds } from "./brushingTimeline";
+import { normalizeFlossingSettings } from "./flossingSettings.js";
 
 const STORAGE_CONSENT_KEY = "brushbeats_storage_consent";
 const STORAGE_BANNER_DISMISSED_KEY = "brushbeats_storage_banner_dismissed";
@@ -238,7 +238,7 @@ function normalizeLastSession(parsed) {
     brainChallengeNextHand: parsed.brainChallengeNextHand === "left" ? "left" : "right",
     hygienistFocusModes: normalizeHygienistFocusModes(parsed.hygienistFocusModes, normalizedValues),
     brushDurationSeconds: normalizedBrushDurationSeconds,
-    flossSecondsPerEdge: normalizeFlossEdgeSeconds(parsed.flossSecondsPerEdge),
+    ...normalizeFlossingSettings(parsed),
     savedAt: Number.isFinite(Number(parsed.savedAt)) ? Number(parsed.savedAt) : undefined
   };
 }
@@ -318,7 +318,7 @@ function normalizePreferences(parsed) {
     userId: typeof parsed.userId === "string" ? parsed.userId : null,
     hygienistFocusModes: normalizeHygienistFocusModes(parsed.hygienistFocusModes, values),
     brushDurationSeconds: clampInteger(parsed.brushDurationSeconds, 90, 180, 120),
-    flossSecondsPerEdge: normalizeFlossEdgeSeconds(parsed.flossSecondsPerEdge),
+    ...normalizeFlossingSettings(parsed),
     savedAt: Number.isFinite(Number(parsed.savedAt)) ? Number(parsed.savedAt) : undefined
   };
 }

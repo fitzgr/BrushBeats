@@ -3,14 +3,14 @@ export const DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS = 2;
 
 export function normalizeFlossFocusAdjustmentSeconds(value) {
   const numeric = value == null || value === "" ? DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS : Number(value);
-  return Number.isFinite(numeric) ? Math.max(0, Math.min(5, Math.round(numeric * 2) / 2)) : DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS;
+  return Number.isFinite(numeric) ? Math.max(0, Math.min(5, Math.round(numeric))) : DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS;
 }
 export const FLOSS_MOVE_SECONDS = 0.5;
 export const FLOSS_JAW_SECONDS = 1;
 
 export function normalizeFlossEdgeSeconds(value) {
   const numeric = value == null || value === "" ? DEFAULT_FLOSS_EDGE_SECONDS : Number(value);
-  return Number.isFinite(numeric) ? Math.max(2, Math.min(6, Math.round(numeric * 2) / 2)) : DEFAULT_FLOSS_EDGE_SECONDS;
+  return Number.isFinite(numeric) ? Math.max(2, Math.min(6, Math.round(numeric))) : DEFAULT_FLOSS_EDGE_SECONDS;
 }
 
 export function estimateFlossingBaseSeconds(top, bottom, edgeSeconds) {

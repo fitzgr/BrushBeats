@@ -1,5 +1,18 @@
 [
   {
+    "id": "commit-6992d71ad94fb5107aafdde136f0caafe5cb7ba0",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "6992d71ad94fb5107aafdde136f0caafe5cb7ba0",
+    "shortSha": "6992d71",
+    "timestamp": "2026-12-04T15:27:59-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "docs: refresh development version history",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-22fc844c740b44b2874eecc2db972626d58b26f6",
     "kind": "commit",
     "source": "git-history",
