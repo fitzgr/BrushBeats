@@ -154,13 +154,13 @@ export function buildFlossingSegments(segments, startSegmentKey = null) {
     indices.sort((a, b) => leftToRight ? a - b : b - a);
     // The display's left/right halves are mirrored between the two jaws.
     const firstSurface = jaw === "top"
-      ? (leftToRight ? "back" : "front")
+      ? (leftToRight ? "front" : "back")
       : (leftToRight ? "front" : "back");
     for (const mapIndex of indices) {
       for (const surface of [firstSurface, oppositeSurface(firstSurface)]) {
         result.push({
           key: `floss-${surface}-${jaw}-${mapIndex}`,
-          label: `${surface === (jaw === "top" ? "front" : "back") ? "Right" : "Left"} contact ${jaw === "top" ? "Top" : "Bottom"}`,
+          label: `${surface === (jaw === "top" ? "back" : "back") ? "Right" : "Left"} contact ${jaw === "top" ? "Top" : "Bottom"}`,
           jaw,
           surface,
           mapIndices: [mapIndex]
