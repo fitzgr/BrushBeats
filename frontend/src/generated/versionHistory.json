@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-08e98edc8e68a3a90a01ebc06e7dd687b7b25729",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "08e98edc8e68a3a90a01ebc06e7dd687b7b25729",
+    "shortSha": "08e98ed",
+    "timestamp": "2026-12-04T12:30:44-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "Show restored household trial status",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-53fc2ede925ca16f9fee25cfff1faf5cb4b2197a",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "53fc2ede925ca16f9fee25cfff1faf5cb4b2197a",
+    "shortSha": "53fc2ed",
+    "timestamp": "2026-12-04T12:24:46-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "docs: refresh development version history",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-9e4ab11cd03b6a352b64496937282f6c27574124",
     "kind": "commit",
     "source": "git-history",
