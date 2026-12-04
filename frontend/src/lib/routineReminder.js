@@ -7,7 +7,7 @@ export const DEFAULT_ROUTINE_REMINDER = Object.freeze({
 });
 
 const VALID_LOCAL_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-export const MAX_REMINDER_LENGTH = 160;
+export const MAX_REMINDER_LENGTH = 150;
 export const MAX_ROUTINE_REMINDERS = 5;
 
 export function normalizeRoutineReminder(settings) {
