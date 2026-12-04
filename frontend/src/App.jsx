@@ -400,10 +400,16 @@ function App() {
   const routineReminder = routineReminders[reminderProfileKey];
 
   function changeRoutineReminder(reminders) {
-    setRoutineReminders((current) => ({
-      ...current,
-      [reminderProfileKey]: normalizeRoutineReminders(reminders)
-    }));
+    const normalized = normalizeRoutineReminders(reminders);
+    const next = { ...routineReminders, [reminderProfileKey]: normalized };
+    setRoutineReminders(next);
+    if (storageConsent !== "granted") return "session";
+    try {
+      window.localStorage.setItem(reminderStorageKey, JSON.stringify(next));
+      return "saved";
+    } catch {
+      return "session";
+    }
   }
 
   useEffect(() => {
