@@ -364,6 +364,7 @@ function App() {
   const [householdProfile, setHouseholdProfile] = useState(null);
   const [activeHouseholdUser, setActiveHouseholdUser] = useState(null);
   const reminderStorageKey = `brushbeats:routine-reminder:v1:${import.meta.env.BASE_URL}`;
+  const reminderSpeedStorageKey = `brushbeats:reminder-speed:v1:${import.meta.env.BASE_URL}`;
   const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
   const [routineReminders, setRoutineReminders] = useState(() => {
     if (storageConsent !== "granted") return {};
@@ -374,6 +375,22 @@ function App() {
       return {};
     }
   });
+  const [reminderSpeeds, setReminderSpeeds] = useState(() => {
+    if (storageConsent !== "granted") return {};
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(reminderSpeedStorageKey) || "{}");
+      return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    } catch { return {}; }
+  });
+  const reminderDisplaySeconds = [1,2,3,4].includes(reminderSpeeds[reminderProfileKey]) ? reminderSpeeds[reminderProfileKey] : 2;
+  function changeReminderDisplaySeconds(value) {
+    const seconds = Math.max(1, Math.min(4, Math.round(Number(value) || 2)));
+    setReminderSpeeds(current => ({...current, [reminderProfileKey]: seconds}));
+  }
+  useEffect(() => {
+    if (storageConsent !== "granted") return;
+    try { window.localStorage.setItem(reminderSpeedStorageKey, JSON.stringify(reminderSpeeds)); } catch { /* in-memory fallback */ }
+  }, [reminderSpeeds, reminderSpeedStorageKey, storageConsent]);
   const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
   const [completedReminder, setCompletedReminder] = useState(null);
   const [reminderDismissed, setReminderDismissed] = useState(false);
@@ -2439,9 +2456,9 @@ function App() {
   }, [brushingPhase, completedReminder, reminderDismissed, reminderProfileKey]);
   useEffect(() => {
     if (!reminderShowing || completionReminders.length < 2) return undefined;
-    const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), 2000);
+    const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), reminderDisplaySeconds * 1000);
     return () => window.clearTimeout(timeout);
-  }, [reminderShowing, reminderIndex, completionReminders.length]);
+  }, [reminderShowing, reminderIndex, completionReminders.length, reminderDisplaySeconds]);
   function dismissReminders() {
     setReminderDismissed(true);
     setReminderReady(false);
@@ -2879,6 +2896,8 @@ function App() {
             routineReminderSettings={
               <RoutineReminderSettings
                 settings={normalizeRoutineReminders(routineReminder)}
+                displaySeconds={reminderDisplaySeconds}
+                onDisplaySecondsChange={changeReminderDisplaySeconds}
                 onChange={changeRoutineReminder}
                 startOpen={reminderSettingsOpen}
                 storageEnabled={storageConsent === "granted"}
