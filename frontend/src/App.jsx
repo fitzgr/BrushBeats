@@ -457,7 +457,7 @@ function App() {
     if (isFlossing) {
       const segments = buildFlossingSegments(buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
         brushingHand: sessionBrushingHand || brushingHand, brushType
-      }));
+      }), sessionStartSegmentKey);
       const timeline = buildBrushingSessionTimeline({
         segments, secondsPerTooth: flossSecondsPerEdge, beatsPerMinute: selectedBrushBpm,
         focusModes: buildFocusSurfaceModeMapFromSelector(flossFocusModes),
