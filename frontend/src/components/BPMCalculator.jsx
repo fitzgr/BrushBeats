@@ -19,6 +19,8 @@ function BPMCalculator({
   bpmData,
   brushDurationSeconds,
   flossSecondsPerEdge = 3,
+  flossFocusAdjustmentSeconds = 2,
+  onFlossFocusAdjustmentSecondsChange,
   onFlossSecondsPerEdgeChange,
   loading,
   isMobile,
@@ -236,6 +238,17 @@ function BPMCalculator({
             value={flossSecondsPerEdge} disabled={isBrushControlsLocked}
             onChange={(event) => onFlossSecondsPerEdgeChange?.(Number(event.target.value))} />
           <span className="slider-label-row"><span>2 s</span><span>6 s</span></span>
+        </label>
+        <label className="tooth-count-control">
+          <span className="slider-label-row">
+            <span>Flossing Focus Adjustment</span>
+            <strong className="slider-value-badge">+{flossFocusAdjustmentSeconds.toFixed(1)} s</strong>
+          </span>
+          <input className="tooth-range-input" type="range" min="0" max="5" step="0.5"
+            value={flossFocusAdjustmentSeconds} disabled={isBrushControlsLocked}
+            onChange={(event) => onFlossFocusAdjustmentSecondsChange?.(Number(event.target.value))} />
+          <span className="slider-label-row"><span>0 s</span><span>+5 s</span></span>
+          <span>Extra time applies only to tooth edges marked as Focus Areas.</span>
         </label>
         <p aria-live="polite">{t("settings.flossTimeEstimate", {
           defaultValue: "Estimated standard flossing time: {{time}} · {{edges}} edges (including moves)",
