@@ -20,7 +20,7 @@ function buildUserMusicContext(input = {}) {
   };
 }
 
-async function fetchVideoDetails(apiKey, videoIds) {
+async function fetchVideoDetails(apiKey, videoIds, part = "contentDetails") {
   if (!videoIds.length) {
     return [];
   }
@@ -28,9 +28,8 @@ async function fetchVideoDetails(apiKey, videoIds) {
   const response = await axios.get("https://www.googleapis.com/youtube/v3/videos", {
     params: {
       key: apiKey,
-      part: "contentDetails",
-      id: videoIds.join(","),
-      maxResults: Math.min(50, videoIds.length)
+      part,
+      id: videoIds.join(",")
     },
     timeout: 8000
   });
@@ -59,7 +58,7 @@ async function executeSearchVariants(apiKey, requests) {
   return responses;
 }
 
-async function searchYoutubeVideosByQuery({ query, maxResults = 8 }) {
+async function searchYoutubeVideosByQuery({ query, maxResults = 8, order, syndicatedOnly = true }) {
   const apiKey = process.env.YOUTUBE_API_KEY;
 
   if (!apiKey) {
@@ -84,9 +83,10 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8 }) {
       part: "snippet",
       type: "video",
       q: safeQuery,
+      ...(order && { order }),
       maxResults: safeMaxResults,
       videoEmbeddable: "true",
-      videoSyndicated: "true",
+      ...(syndicatedOnly && { videoSyndicated: "true" }),
       safeSearch: "moderate"
     },
     timeout: 8000
@@ -103,6 +103,7 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8 }) {
         videoId,
         title: item?.snippet?.title || null,
         channelTitle: item?.snippet?.channelTitle || null,
+        channelId: item?.snippet?.channelId || null,
         publishedAt: item?.snippet?.publishedAt || null,
         thumbnailUrl:
           item?.snippet?.thumbnails?.medium?.url ||
@@ -118,6 +119,92 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8 }) {
     items,
     query: safeQuery
   };
+}
+
+function decodeSearchText(value) {
+  return String(value ?? "").replace(/&(amp|apos|quot|lt|gt|#39);/gi, (entity) => ({
+    "&amp;": "&", "&apos;": "'", "&quot;": '"', "&lt;": "<", "&gt;": ">", "&#39;": "'"
+  })[entity.toLowerCase()]);
+}
+
+function normalizeMatchText(value) {
+  return String(value ?? "").normalize("NFKD").replace(/\p{M}/gu, "")
+    .toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function includesPhrase(text, phrase) {
+  return Boolean(phrase) && ` ${normalizeMatchText(text)} `.includes(` ${phrase} `);
+}
+
+const featuredCredit = /\s*(?:\(\s*|\[\s*|[-–—]\s*|\s+)(?:featuring|feat|ft)\.?\s+/i;
+const artistSeparator = /\s*(?:,|;|\s[&×x]\s)\s*/i;
+
+function matchesArtistChannel(channelName, artistNames) {
+  const name = normalizeMatchText(channelName);
+  const compactName = name.replaceAll(" ", "");
+  return artistNames.some((artist) =>
+    name === artist || name === `${artist} topic` ||
+    compactName === `${artist.replaceAll(" ", "")}vevo`
+  );
+}
+
+async function findSongVideos({ title, artist }) {
+  const [trackTitle, featuredArtists] = title.split(featuredCredit, 2);
+  const [leadArtist, ...otherArtists] = artist.split(featuredCredit);
+  const creditedArtists = [leadArtist, ...otherArtists, featuredArtists?.replace(/[)\]]$/, "")]
+    .filter(Boolean)
+    .flatMap((credit) => [credit, ...credit.split(artistSeparator)])
+    .map((credit) => credit.trim())
+    .filter(Boolean);
+  const artistNames = [...new Set(creditedArtists.map(normalizeMatchText).filter(Boolean))];
+  const songName = normalizeMatchText(trackTitle);
+  const quotedTitle = `"${trackTitle.trim().replace(/["|]/g, "")}"`;
+  const queryFor = (credit) => `${quotedTitle} ${credit.trim().replace(/["|]/g, "")}`;
+  const primaryQuery = queryFor(leadArtist);
+  const primary = await searchYoutubeVideosByQuery({
+    query: primaryQuery, maxResults: 15, syndicatedOnly: false
+  });
+  if (primary.warning) return primary;
+
+  const matches = new Map();
+  function addMatches(videos) {
+    for (const item of videos) {
+      const videoTitle = decodeSearchText(item.title);
+      const channelTitle = decodeSearchText(item.channelTitle);
+      if (!includesPhrase(videoTitle, songName)) continue;
+      const artistNameMatch = matchesArtistChannel(channelTitle, artistNames);
+      if (!artistNameMatch && !artistNames.some((name) =>
+        includesPhrase(videoTitle, name) || includesPhrase(channelTitle, name)
+      )) continue;
+      matches.set(item.videoId, { ...item, title: videoTitle, channelTitle, artistNameMatch });
+    }
+  }
+
+  addMatches(primary.items);
+  if (![...matches.values()].some((item) => item.artistNameMatch)) {
+    const fallbackCredit = creditedArtists.find((credit) => normalizeMatchText(credit) !== normalizeMatchText(leadArtist));
+    const fallback = await searchYoutubeVideosByQuery({
+      query: fallbackCredit ? queryFor(fallbackCredit) : primaryQuery,
+      order: "viewCount",
+      maxResults: 15,
+      syndicatedOnly: false
+    }).catch(() => ({ items: [] }));
+    addMatches(fallback.items);
+  }
+
+  const details = await fetchVideoDetails(process.env.YOUTUBE_API_KEY, [...matches.keys()], "statistics")
+    .catch(() => []);
+  const viewsById = new Map(details.map(({ id, statistics }) => [id, Number(statistics?.viewCount ?? NaN)]));
+  const items = [...matches.values()].map((item) => {
+    const viewCount = viewsById.get(item.videoId);
+    return { ...item, viewCount: Number.isSafeInteger(viewCount) && viewCount >= 0 ? viewCount : null };
+  });
+
+  items.sort((a, b) =>
+    Number(b.artistNameMatch) - Number(a.artistNameMatch) ||
+    (b.viewCount ?? -1) - (a.viewCount ?? -1)
+  );
+  return { items };
 }
 
 async function searchYoutubeVideo({ title, artist, context = {} }) {
@@ -176,5 +263,6 @@ async function searchYoutubeVideo({ title, artist, context = {} }) {
 module.exports = {
   searchYoutubeVideo,
   searchYoutubeVideosByQuery,
+  findSongVideos,
   buildUserMusicContext
 };

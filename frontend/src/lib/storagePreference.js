@@ -210,7 +210,8 @@ function normalizeLastSession(parsed) {
     song: {
       title: song.title,
       artist: song.artist,
-      bpm: Number.isFinite(Number(song.bpm)) ? Number(song.bpm) : undefined
+      bpm: Number.isFinite(Number(song.bpm)) ? Number(song.bpm) : undefined,
+      ...(typeof song.youtubeVideoId === "string" && { youtubeVideoId: song.youtubeVideoId })
     },
     youtube: {
       videoId: typeof youtube.videoId === "string" ? youtube.videoId : undefined,
@@ -252,6 +253,7 @@ function normalizeSong(song) {
     title: song.title,
     artist: song.artist,
     bpm: Number.isFinite(Number(song.bpm)) ? Number(song.bpm) : undefined,
+    ...(typeof song.youtubeVideoId === "string" && { youtubeVideoId: song.youtubeVideoId }),
     savedAt: Number.isFinite(Number(song.savedAt)) ? Number(song.savedAt) : Date.now()
   };
 }
