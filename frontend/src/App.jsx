@@ -108,16 +108,6 @@ function normalizeHygienistFocusModesForValues(rawModes, values) {
   return buildHygienistFocusModeMap(values?.top, values?.bottom, rawModes || {});
 }
 
-function isBrushBeatsDevGithubPages() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  const host = String(window.location.host || "").toLowerCase();
-  const path = String(window.location.pathname || "");
-  return host === "fitzgr.github.io" && path.startsWith("/BrushBeats-dev");
-}
-
 function normalizeYoutubeVideoId(value) {
   const candidate = String(value || "").trim();
   return YOUTUBE_VIDEO_ID_REGEX.test(candidate) ? candidate : null;
@@ -437,7 +427,8 @@ function App() {
   const appliedSharedVideoRef = useRef("");
   const lastRotatingPersistedRef = useRef({ enabled: false, index: 0 });
   const analyticsAvailable = useMemo(() => analyticsEnabled(), []);
-  const enableHygienistFocusExperience = useMemo(() => isBrushBeatsDevGithubPages(), []);
+  // Extra Care is available on both development and production hosts.
+  const enableHygienistFocusExperience = true;
   const device = useDeviceContext();
   const totalTeeth = values.top + values.bottom;
   const toothAgeEstimate = bpmData?.ageEstimate || estimateAgeFromTeethFull(totalTeeth);
