@@ -60,6 +60,9 @@ export default function SongVideoPicker({ song, onClose, onChoose }) {
                   <strong>{uploader}</strong>
                   {video.artistChannel && <span className="song-video-channel-label">{t("music.videoPicker.artistChannel")}</span>}
                   <span className="song-video-title">{video.title}</span>
+                  {Number.isSafeInteger(video.viewCount) && video.viewCount >= 0 && (
+                    <span className="song-video-views">{t("music.videoPicker.views", { count: video.viewCount })}</span>
+                  )}
                 </div>
                 <button
                   type="button"

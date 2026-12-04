@@ -431,6 +431,8 @@
     "introDesktop": "Find tracks near your target BPM using GetSongBPM + optional keyword filters.",
     "introMobile": "Find tracks near your target BPM.",
     "videoPicker": {
+      "views_one": "{{count, number}} view",
+      "views_other": "{{count, number}} views",
       "select": "Select",
       "title": "Choose a YouTube video",
       "close": "Close",

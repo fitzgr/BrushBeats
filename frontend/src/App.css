@@ -6944,7 +6944,8 @@ select {
   font-size: 0.75rem;
 }
 
-.song-video-title {
+.song-video-title,
+.song-video-views {
   display: block;
   color: #cbd5e1;
   font-size: 0.8125rem;

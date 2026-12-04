@@ -20,7 +20,7 @@ function buildUserMusicContext(input = {}) {
   };
 }
 
-async function fetchVideoDetails(apiKey, videoIds) {
+async function fetchVideoDetails(apiKey, videoIds, part = "contentDetails") {
   if (!videoIds.length) {
     return [];
   }
@@ -28,9 +28,8 @@ async function fetchVideoDetails(apiKey, videoIds) {
   const response = await axios.get("https://www.googleapis.com/youtube/v3/videos", {
     params: {
       key: apiKey,
-      part: "contentDetails",
-      id: videoIds.join(","),
-      maxResults: Math.min(50, videoIds.length)
+      part,
+      id: videoIds.join(",")
     },
     timeout: 8000
   });
@@ -124,6 +123,7 @@ async function searchYoutubeVideosByQuery({ query, maxResults = 8, channelId }) 
 
 // Channel IDs confirmed against the artists' YouTube pages.
 const artistChannels = new Map([
+  ["dua lipa", "UC-J-KZfRV8c13fOCkhXdLiQ"],
   ["taylor swift", "UCqECaJ8Gagnn7YCbPEzWH6g"],
   ["the beatles", "UCc4K7bAqpdBP8jh1j9XZAww"]
 ]);
@@ -152,7 +152,7 @@ async function findSongVideos({ title, artist }) {
   const [general, official] = await Promise.all([
     searchYoutubeVideosByQuery({ query, maxResults: 15 }),
     artistChannelId
-      ? searchYoutubeVideosByQuery({ query: quotedTitle, channelId: artistChannelId })
+      ? searchYoutubeVideosByQuery({ query: quotedTitle, channelId: artistChannelId }).catch(() => ({ items: [] }))
       : { items: [] }
   ]);
   if (general.warning) return general;
@@ -164,10 +164,26 @@ async function findSongVideos({ title, artist }) {
     const channelTitle = decodeSearchText(item.channelTitle);
     if (!includesPhrase(videoTitle, songName)) continue;
     if (!artistChannel && !includesPhrase(videoTitle, artistName) && !includesPhrase(channelTitle, artistName)) continue;
-    matches.set(item.videoId, { ...item, title: videoTitle, channelTitle, artistChannel });
+    const channelName = normalizeMatchText(channelTitle);
+    const artistNameMatch = !artistChannelId && Boolean(artistName) &&
+      (channelName === artistName || channelName === `${artistName} topic`);
+    matches.set(item.videoId, { ...item, title: videoTitle, channelTitle, artistChannel, artistNameMatch });
   }
 
-  return { items: [...matches.values()].sort((a, b) => Number(b.artistChannel) - Number(a.artistChannel)) };
+  const details = await fetchVideoDetails(process.env.YOUTUBE_API_KEY, [...matches.keys()], "statistics")
+    .catch(() => []);
+  const viewsById = new Map(details.map(({ id, statistics }) => [id, Number(statistics?.viewCount ?? NaN)]));
+  const items = [...matches.values()].map(({ videoId, ...item }) => {
+    const viewCount = viewsById.get(videoId);
+    return { videoId, ...item, viewCount: Number.isSafeInteger(viewCount) && viewCount >= 0 ? viewCount : null };
+  });
+
+  items.sort((a, b) =>
+    Number(b.artistChannel) - Number(a.artistChannel) ||
+    Number(b.artistNameMatch) - Number(a.artistNameMatch) ||
+    (b.viewCount ?? -1) - (a.viewCount ?? -1)
+  );
+  return { items };
 }
 
 async function searchYoutubeVideo({ title, artist, context = {} }) {
