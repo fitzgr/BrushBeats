@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
@@ -6,6 +6,8 @@ import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
+  const [feedback, setFeedback] = useState({});
+  const confirmChange = (index) => setFeedback((current) => ({ ...current, [index]: storageEnabled ? "Updated on this device" : "Updated for this visit" }));
   useEffect(() => {
     if (startOpen) summaryRef.current?.focus();
   }, [startOpen]);
@@ -26,6 +28,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
       if (wasSet && !isSet) trackRoutineReminderEvent("routine_reminder_message_cleared", next);
     }
     onChange(next);
+    confirmChange(index);
   };
 
   return (
@@ -41,36 +44,39 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
       <div className="routine-reminder-settings-fields">
         {settings.map((reminder, index) => (
-          <fieldset key={index} className="routine-reminder-settings-fields">
+          <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
             <label>
               <input type="checkbox" checked={reminder.enabled} onChange={(event) => update(index, { enabled: event.target.checked })} />
               {t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}
             </label>
-            <label>
+            <label style={{ display: "block", width: "100%", minWidth: 0, opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.message", { defaultValue: "Reminder message" })}</span>
-              <input type="text" maxLength={MAX_REMINDER_LENGTH} value={reminder.message} onChange={(event) => update(index, { message: event.target.value })} />
+              <textarea rows={2} disabled={!reminder.enabled} maxLength={MAX_REMINDER_LENGTH} value={reminder.message} onChange={(event) => update(index, { message: event.target.value })} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", resize: "vertical" }} />
+              <small aria-live="polite">{MAX_REMINDER_LENGTH - reminder.message.length} {t("settings.routineReminder.charactersRemaining", { defaultValue: "characters remaining" })}</small>
             </label>
-            <label>
+            <label style={{ display: "block", opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.frequency", { defaultValue: "When to show it" })}</span>
-              <select value={reminder.frequency} onChange={(event) => update(index, { frequency: event.target.value })}>
-                <option value="always">{t("settings.routineReminder.always", { defaultValue: "Every time" })}</option>
+              <select disabled={!reminder.enabled} style={{ display: "block", width: "auto", maxWidth: "100%", minWidth: 0 }} value={reminder.frequency} onChange={(event) => update(index, { frequency: event.target.value })}>
                 <option value="morning">{t("settings.routineReminder.morning", { defaultValue: "Mornings only" })}</option>
                 <option value="evening">{t("settings.routineReminder.evening", { defaultValue: "Evenings only" })}</option>
+                <option value="always">{t("settings.routineReminder.always", { defaultValue: "Every time" })}</option>
               </select>
             </label>
             {reminder.frequency === "morning" && (
               <label>
                 <span>{t("settings.routineReminder.morningEnd", { defaultValue: "Morning ends at" })}</span>
-                <input type="time" value={reminder.morningEnd} onChange={(event) => update(index, { morningEnd: event.target.value })} />
+                <input type="time" disabled={!reminder.enabled} value={reminder.morningEnd} onChange={(event) => update(index, { morningEnd: event.target.value })} />
               </label>
             )}
             {reminder.frequency === "evening" && (
               <label>
                 <span>{t("settings.routineReminder.cutoff", { defaultValue: "Evening starts at" })}</span>
-                <input type="time" value={reminder.eveningStart} onChange={(event) => update(index, { eveningStart: event.target.value })} />
+                <input type="time" disabled={!reminder.enabled} value={reminder.eveningStart} onChange={(event) => update(index, { eveningStart: event.target.value })} />
               </label>
             )}
+            {!reminder.enabled && <p className="form-note">Reminder off — your message and timing are kept.</p>}
+            {feedback[index] && <p className="form-note" role="status">✓ {feedback[index]}</p>}
             <button type="button" className="action-btn secondary" onClick={() => {
               const next = settings.filter((_, i) => i !== index);
               trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
