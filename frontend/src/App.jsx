@@ -376,6 +376,9 @@ function App() {
   });
   const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
   const [completedReminder, setCompletedReminder] = useState(null);
+  const [reminderDismissed, setReminderDismissed] = useState(false);
+  const [reminderIndex, setReminderIndex] = useState(0);
+  const [reminderReady, setReminderReady] = useState(false);
   const [showFlossingHandoff, setShowFlossingHandoff] = useState(false);
   const routineReminder = routineReminders[reminderProfileKey];
 
@@ -2053,6 +2056,9 @@ function App() {
       if (reminderMessages.length) {
         trackEvent("routine_reminders_shown", { shown_count: reminderMessages.length });
       }
+      setReminderDismissed(false);
+      setReminderIndex(0);
+      setReminderReady(false);
       setCompletedReminder({
         profileKey: reminderProfileKey,
         messages: reminderMessages
@@ -2421,6 +2427,45 @@ function App() {
     setWorkflowStep(nextStep);
   }
 
+  const completionReminders = !isFlossing && completedReminder?.profileKey === reminderProfileKey ? completedReminder.messages : [];
+  const reminderShowing = brushingPhase === "complete" && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
+  useEffect(() => {
+    if (brushingPhase !== "complete" || reminderDismissed || !completionReminders.length) {
+      setReminderReady(false);
+      return undefined;
+    }
+    const timeout = window.setTimeout(() => setReminderReady(true), 1500);
+    return () => window.clearTimeout(timeout);
+  }, [brushingPhase, completedReminder, reminderDismissed, reminderProfileKey]);
+  useEffect(() => {
+    if (!reminderShowing || completionReminders.length < 2) return undefined;
+    const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [reminderShowing, reminderIndex, completionReminders.length]);
+  function dismissReminders() {
+    setReminderDismissed(true);
+    setReminderReady(false);
+  }
+  function renderReminderOverlay() {
+    if (!reminderShowing) return null;
+    const index = reminderIndex % completionReminders.length;
+    return (
+      <div role="dialog" aria-modal="true" aria-label="After-routine reminders" style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(8,17,31,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:"1rem"}}>
+        <section style={{width:"100%",maxWidth:"34rem",background:"white",color:"#14243a",borderRadius:"1.25rem",padding:"2rem 1.5rem",textAlign:"center"}}>
+          <p><strong>Reminder {index + 1} of {completionReminders.length}</strong></p>
+          <p aria-live="polite" style={{fontSize:"clamp(1.4rem,5vw,2rem)",lineHeight:1.4,fontWeight:700,overflowWrap:"anywhere",margin:"1.5rem 0"}}>{completionReminders[index]}</p>
+          <div aria-hidden="true" style={{display:"flex",justifyContent:"center",gap:".5rem",marginBottom:"1.5rem"}}>
+            {completionReminders.map((_,i) => <span key={i} style={{width:9,height:9,borderRadius:"50%",background:i===index?"#1764c0":"#ccd4de"}} />)}
+          </div>
+          <div style={{display:"flex",justifyContent:"center",gap:".75rem",flexWrap:"wrap"}}>
+            <button type="button" className="action-btn" onClick={dismissReminders}>Done</button>
+            <button type="button" className="action-btn secondary" onClick={() => {dismissReminders();openRoutineReminderSettings();}}>{t("settings.routineReminder.edit", {defaultValue:"Edit reminders"})}</button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   function openRoutineReminderSettings() {
     trackRoutineReminderEvent("routine_reminder_settings_opened", routineReminder, { entry_point: "completion_prompt" });
     navigateWorkflowStep("teeth");
@@ -2430,6 +2475,7 @@ function App() {
   function renderRoutineReminder() {
     if (isFlossing) return null;
     const messages = completedReminder?.profileKey === reminderProfileKey ? completedReminder.messages : [];
+    if (messages.length && !reminderDismissed) return null;
     return (
       <>
         {messages.map((message, index) => (
@@ -3048,6 +3094,7 @@ function App() {
         </>
       )}
 
+      {renderReminderOverlay()}
       <footer className="credit-strip" id="credit">
         <p>
           {t("footer.poweredBy")}
