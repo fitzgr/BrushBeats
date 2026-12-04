@@ -149,6 +149,86 @@ function BPMCalculator({
       </section>
 
       <div className="controls-grid">
+        <label className="tooth-count-control">
+          <span className="slider-label-row">
+            <span>{t("settings.topTeeth")}</span>
+            <strong className="slider-value-badge">{values.top}</strong>
+          </span>
+          <span className="tooth-range-shell">
+            <input
+              className="tooth-range-input"
+              type="range"
+              min={toothRange.min}
+              max={toothRange.max}
+              step="1"
+              value={values.top}
+              onChange={(event) => onChange("top", Number(event.target.value))}
+            />
+            <span className="tooth-range-ticks" aria-hidden="true">
+              {rangeMarks.map((mark) => (
+                <span
+                  key={`top-${mark}`}
+                  className="tooth-range-tick"
+                  style={{ left: `${((mark - toothRange.min) / Math.max(1, toothRange.max - toothRange.min)) * 100}%` }}
+                />
+              ))}
+            </span>
+          </span>
+          <span className="tooth-range-scale" aria-hidden="true">
+            {perRowMarkers.map((marker) => (
+              <span
+                key={`top-scale-${marker}`}
+                className="tooth-range-scale-label"
+                style={{ left: `${(marker / toothRange.max) * 100}%` }}
+              >
+                {marker}
+              </span>
+            ))}
+          </span>
+          <span className="tooth-range-scale-caption">{t("settings.teethCount")}</span>
+          <span className="slider-range-hint">{toothRange.hint}</span>
+        </label>
+
+        <label className="tooth-count-control">
+          <span className="slider-label-row">
+            <span>{t("settings.bottomTeeth")}</span>
+            <strong className="slider-value-badge">{values.bottom}</strong>
+          </span>
+          <span className="tooth-range-shell">
+            <input
+              className="tooth-range-input"
+              type="range"
+              min={toothRange.min}
+              max={toothRange.max}
+              step="1"
+              value={values.bottom}
+              onChange={(event) => onChange("bottom", Number(event.target.value))}
+            />
+            <span className="tooth-range-ticks" aria-hidden="true">
+              {rangeMarks.map((mark) => (
+                <span
+                  key={`bottom-${mark}`}
+                  className="tooth-range-tick"
+                  style={{ left: `${((mark - toothRange.min) / Math.max(1, toothRange.max - toothRange.min)) * 100}%` }}
+                />
+              ))}
+            </span>
+          </span>
+          <span className="tooth-range-scale" aria-hidden="true">
+            {perRowMarkers.map((marker) => (
+              <span
+                key={`bottom-scale-${marker}`}
+                className="tooth-range-scale-label"
+                style={{ left: `${(marker / toothRange.max) * 100}%` }}
+              >
+                {marker}
+              </span>
+            ))}
+          </span>
+        </label>
+      </div>
+
+      <div className="controls-grid">
         {[
           {
             ...FLOSSING_SLIDERS[0],
