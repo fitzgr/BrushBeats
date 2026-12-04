@@ -10,8 +10,8 @@ import {
 } from "../auth/neonAuthClient";
 import { claimHousehold, getOwnedHouseholds } from "../api/client";
 import { trySyncHouseholdSnapshot, tryHydrateHouseholdFromCloud } from "../db/householdSyncService";
+import { restoreHouseholdOnDevice } from "../db/restoreHouseholdOnDevice";
 import { getHousehold, getUsersByHousehold, selectLocalHousehold, setActiveUser, setAppSetting } from "../db/storeHelpers";
-import { nowIso } from "../db/indexedDbService";
 import { trackEvent } from "../lib/analytics";
 import "./HouseholdAuthPanel.css";
 
@@ -181,6 +181,8 @@ export default function HouseholdAuthPanel({ household }) {
   async function listParentHouseholds() {
     setBusy(true);
     setError("");
+    setStatus("");
+    setConnectionDiagnostics(null);
     try {
       const response = await getOwnedHouseholds();
       setOwnedHouseholds(Array.isArray(response.households) ? response.households : []);
@@ -194,35 +196,33 @@ export default function HouseholdAuthPanel({ household }) {
 
   async function restoreHousehold(householdId) {
     if (!householdId || householdId === household.householdId) {
+      setError("");
+      setConnectionDiagnostics(null);
       setStatus("This household is already open on this device.");
       return;
     }
     setBusy(true);
     setError("");
+    setStatus("");
+    setConnectionDiagnostics(null);
     try {
       // If this device already has that household, select its local copy.
       // Never overwrite its unsynced profiles with a possibly older snapshot.
-      const existingLocal = await getHousehold(householdId);
-      if (!existingLocal) {
-        const result = await tryHydrateHouseholdFromCloud(householdId);
-        if (!result?.ok || !result.household) {
-          throw new Error("The family could not be restored. Existing households were preserved.");
-        }
-      }
-      const members = await getUsersByHousehold(householdId);
-      const active = members.find((item) => item.userId === result.household.activeUserId) ||
-        members.find((item) => item.isActive) || members[0];
-      if (!active) throw new Error("The cloud household has no usable profiles to restore.");
-      await selectLocalHousehold(householdId);
-      await setActiveUser(active.userId, householdId);
-      await setAppSetting("system.householdOnboarding", {
-        completedAt: nowIso(),
+      const restored = await restoreHouseholdOnDevice({
         householdId,
-        userId: active.userId,
-        additionalUserIds: members.filter((item) => item.userId !== active.userId).map((item) => item.userId),
-        reviewSource: "verified-cloud-restore",
-        reviewedMigration: false
+        currentHouseholdId: household.householdId,
+        getHousehold,
+        hydrateHousehold: tryHydrateHouseholdFromCloud,
+        getUsersByHousehold,
+        selectLocalHousehold,
+        setActiveUser,
+        setAppSetting
       });
+      if (restored.alreadyOpen) {
+        setStatus("This household is already open on this device.");
+        return;
+      }
+      setEntitlement(null);
       setStatus("Household restored. Refreshing family profiles…");
       window.location.reload();
     } catch (err) {
