@@ -397,6 +397,7 @@ function App() {
   const [completedReminder, setCompletedReminder] = useState(null);
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [reminderIndex, setReminderIndex] = useState(0);
+  const [completedReminderIndices, setCompletedReminderIndices] = useState(() => new Set());
   const [reminderReady, setReminderReady] = useState(false);
   const [showFlossingHandoff, setShowFlossingHandoff] = useState(false);
   const routineReminder = routineReminders[reminderProfileKey];
@@ -2087,6 +2088,7 @@ function App() {
       }
       setReminderDismissed(false);
       setReminderIndex(0);
+      setCompletedReminderIndices(new Set());
       setReminderReady(false);
       setCompletedReminder({
         profileKey: reminderProfileKey,
@@ -2458,7 +2460,10 @@ function App() {
     setWorkflowStep(nextStep);
   }
 
-  const completionReminders = !isFlossing && completedReminder?.profileKey === reminderProfileKey ? completedReminder.messages : [];
+  const completionReminders = !isFlossing && completedReminder?.profileKey === reminderProfileKey
+    ? completedReminder.messages.map((message, originalIndex) => ({ message, originalIndex }))
+      .filter(({ originalIndex }) => !completedReminderIndices.has(originalIndex))
+    : [];
   const reminderShowing = brushingPhase === "complete" && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
   useEffect(() => {
     if (brushingPhase !== "complete" || reminderDismissed || !completionReminders.length) {
@@ -2473,6 +2478,15 @@ function App() {
     const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), reminderDisplaySeconds * 1000);
     return () => window.clearTimeout(timeout);
   }, [reminderShowing, reminderIndex, completionReminders.length, reminderDisplaySeconds]);
+  function markCurrentReminderComplete() {
+    if (!completionReminders.length) return;
+    const index = reminderIndex % completionReminders.length;
+    const originalIndex = completionReminders[index].originalIndex;
+    setCompletedReminderIndices((previous) => new Set([...previous, originalIndex]));
+    // Keep the same slot: the next outstanding reminder moves into it.
+    // When the final reminder is completed, the overlay closes automatically.
+    setReminderIndex(index >= completionReminders.length - 1 ? 0 : index);
+  }
   function dismissReminders() {
     setReminderDismissed(true);
     setReminderReady(false);
@@ -2484,12 +2498,13 @@ function App() {
       <div role="dialog" aria-modal="true" aria-label="After-routine reminders" style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(8,17,31,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:"1rem"}}>
         <section style={{width:"100%",maxWidth:"34rem",background:"white",color:"#14243a",borderRadius:"1.25rem",padding:"2rem 1.5rem",textAlign:"center"}}>
           <p><strong>Reminder {index + 1} of {completionReminders.length}</strong></p>
-          <p aria-live="polite" style={{fontSize:"clamp(1.4rem,5vw,2rem)",lineHeight:1.4,fontWeight:700,overflowWrap:"anywhere",margin:"1.5rem 0"}}>{completionReminders[index]}</p>
+          <p aria-live="polite" style={{fontSize:"clamp(1.4rem,5vw,2rem)",lineHeight:1.4,fontWeight:700,overflowWrap:"anywhere",margin:"1.5rem 0"}}>{completionReminders[index].message}</p>
           <div aria-hidden="true" style={{display:"flex",justifyContent:"center",gap:".5rem",marginBottom:"1.5rem"}}>
             {completionReminders.map((_,i) => <span key={i} style={{width:9,height:9,borderRadius:"50%",background:i===index?"#1764c0":"#ccd4de"}} />)}
           </div>
           <div style={{display:"flex",justifyContent:"center",gap:".75rem",flexWrap:"wrap"}}>
-            <button type="button" className="action-btn" onClick={dismissReminders}>Done</button>
+            <button type="button" className="action-btn" onClick={markCurrentReminderComplete}>Mark Complete</button>
+            <button type="button" className="action-btn secondary" onClick={dismissReminders}>Done</button>
             <button type="button" className="action-btn secondary" onClick={() => {dismissReminders();openRoutineReminderSettings();}}>{t("settings.routineReminder.edit", {defaultValue:"Edit reminders"})}</button>
           </div>
         </section>
