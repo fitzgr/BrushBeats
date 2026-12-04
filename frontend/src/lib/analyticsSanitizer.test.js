@@ -59,5 +59,8 @@ test("tooth-specific analytics are not allowed, including previously grouped ran
   }
   assert.deepEqual(sanitizeAnalyticsEvent("flossing_started", { duration_seconds: 120, top_teeth: 14, song_title: "private" }), { name: "flossing_started", params: { duration_seconds: 120 } });
   assert.deepEqual(sanitizeAnalyticsEvent("flossing_completed"), { name: "flossing_completed", params: {} });
+  assert.deepEqual(sanitizeAnalyticsEvent("flossing_resumed", { remaining_seconds: 75, tooth_count: 28 }), { name: "flossing_resumed", params: { remaining_seconds: 75 } });
+  assert.deepEqual(sanitizeAnalyticsEvent("flossing_reset", { duration_seconds: 120, tooth_count: 28 }), { name: "flossing_reset", params: { duration_seconds: 120 } });
+  assert.deepEqual(sanitizeAnalyticsEvent("song_playback_finished_during_flossing", { song_title: "private" }), { name: "song_playback_finished_during_flossing", params: {} });
   assert.deepEqual(sanitizeAnalyticsEvent("song_selected", { source: "private-user-slug" }), { name: "song_selected", params: {} });
 });

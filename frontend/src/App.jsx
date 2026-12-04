@@ -2259,7 +2259,7 @@ function App() {
     }
 
     if (shouldResume) {
-      trackEvent("brushing_resumed", { remaining_seconds: timer.remaining });
+      trackEvent(sessionActivityRef.current === "floss" ? "flossing_resumed" : "brushing_resumed", { remaining_seconds: timer.remaining });
       setError("");
       return;
     }
@@ -2386,7 +2386,7 @@ function App() {
     setBrushingPhase("idle");
     queuedSongRef.current = null;
     setQueuedSongPreview(null);
-    trackEvent("brushing_reset", { duration_seconds: totalSeconds });
+    trackEvent(isFlossing ? "flossing_reset" : "brushing_reset", { duration_seconds: totalSeconds });
     if (!needsSongRestart || !resetBrushOnly) {
       setError("");
     }
@@ -2497,7 +2497,7 @@ function App() {
       if (brushingMusicElapsedSeconds + finalDelta >= sessionTotalSeconds - 0.000001) return false;
     }
 
-    trackEvent("song_playback_finished_during_brushing");
+    trackEvent(sessionActivityRef.current === "floss" ? "song_playback_finished_during_flossing" : "song_playback_finished_during_brushing");
     return true;
   }
 
