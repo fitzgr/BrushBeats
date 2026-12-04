@@ -30,7 +30,7 @@ import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.t
 import { getGeoCountry, getSongs } from "./api/client";
 import { parsePlayerVideoId } from "./lib/playerVideoId";
 import { calculateBpm } from "./lib/bpm";
-import { buildBrushingSessionTimeline, buildSegments, buildFlossingSegments, normalizeFlossEdgeSeconds, DEFAULT_FLOSS_EDGE_SECONDS } from "./lib/brushingTimeline";
+import { buildBrushingSessionTimeline, buildSegments, buildFlossingSegments, normalizeFlossEdgeSeconds, DEFAULT_FLOSS_EDGE_SECONDS, normalizeFlossFocusAdjustmentSeconds, DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS } from "./lib/brushingTimeline";
 import { buildFocusSurfaceModeMapFromSelector } from "./lib/focusModes";
 import { buildReinforcementPool, pickReinforcementMessage } from "./lib/reinforcementMessages";
 import {
@@ -236,6 +236,7 @@ function buildHouseholdSetupDraft({ household, activeUser, onboardingDraft, user
     overlayTheme: onboardingDraft?.overlayTheme || userDefaults?.overlayTheme || OVERLAY_THEME_AUTO,
     brushDurationSeconds: Number(onboardingDraft?.brushDurationSeconds || userDefaults?.brushDurationSeconds || DEFAULT_BRUSH_DURATION_SECONDS),
     flossSecondsPerEdge: normalizeFlossEdgeSeconds(userDefaults?.flossSecondsPerEdge),
+    flossFocusAdjustmentSeconds: normalizeFlossFocusAdjustmentSeconds(userDefaults?.flossFocusAdjustmentSeconds),
     keyword: onboardingDraft?.keyword || userDefaults?.keyword || "",
     filters: onboardingDraft?.filters || userDefaults?.filters || createInitialSongPreferences(totalTeethCount),
     additionalMembers: Array.isArray(onboardingDraft?.additionalMembers) ? onboardingDraft.additionalMembers : [],
@@ -340,6 +341,7 @@ function App() {
   const [overlayThemeChoice, setOverlayThemeChoice] = useState(OVERLAY_THEME_AUTO);
   const [brushDurationSeconds, setBrushDurationSeconds] = useState(DEFAULT_BRUSH_DURATION_SECONDS);
   const [flossSecondsPerEdge, setFlossSecondsPerEdge] = useState(DEFAULT_FLOSS_EDGE_SECONDS);
+  const [flossFocusAdjustmentSeconds, setFlossFocusAdjustmentSeconds] = useState(DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS);
   const [rotatingStartEnabled, setRotatingStartEnabled] = useState(false);
   const [extendEnabled, setExtendEnabled] = useState(true);
   const [rotatingStartIndex, setRotatingStartIndex] = useState(0);
@@ -487,7 +489,7 @@ function App() {
       const timeline = buildBrushingSessionTimeline({
         segments, secondsPerTooth: flossSecondsPerEdge, beatsPerMinute: selectedBrushBpm,
         focusModes: buildFocusSurfaceModeMapFromSelector(flossFocusModes),
-        extendEnabled, flossing: true
+        extendEnabled, flossing: true, flossFocusAdjustmentSeconds
       });
       return timeline.at(-1)?.endsAt || 0;
     }
@@ -510,7 +512,7 @@ function App() {
       extendEnabled: true
     });
     return Math.max(baseSeconds, timeline.at(-1)?.endsAt || baseSeconds);
-  }, [bpmData, brushDurationSeconds, brushType, brushingHand, enableGuideFocus, extendEnabled, activeGuideFocusModes, selectedBrushBpm, sessionBrushingHand, sessionStartSegmentKey, values.bottom, values.top, isFlossing, flossSecondsPerEdge, flossFocusModes]);
+  }, [bpmData, brushDurationSeconds, brushType, brushingHand, enableGuideFocus, extendEnabled, activeGuideFocusModes, selectedBrushBpm, sessionBrushingHand, sessionStartSegmentKey, values.bottom, values.top, isFlossing, flossSecondsPerEdge, flossFocusAdjustmentSeconds, flossFocusModes]);
   const supportedLanguageOptions = useMemo(
     () => [
       { value: "en", label: t("settings.supportedLanguage.options.english") },
@@ -709,6 +711,7 @@ function App() {
     setOverlayThemeChoice(session.overlayTheme || OVERLAY_THEME_AUTO);
     setBrushDurationSeconds(session.brushDurationSeconds || DEFAULT_BRUSH_DURATION_SECONDS);
     setFlossSecondsPerEdge(normalizeFlossEdgeSeconds(session.flossSecondsPerEdge));
+    setFlossFocusAdjustmentSeconds(normalizeFlossFocusAdjustmentSeconds(session.flossFocusAdjustmentSeconds));
     setHygienistFocusModes(nextFocusModes);
   }
 
@@ -736,6 +739,9 @@ function App() {
         hygienistFocusModes: normalizedModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
+    flossFocusAdjustmentSeconds,
+      flossFocusAdjustmentSeconds,
+        flossFocusAdjustmentSeconds,
         userId: activeHouseholdUser?.userId || null,
         savedAt: Date.now()
       });
@@ -1098,6 +1104,8 @@ function App() {
       hygienistFocusModes,
       brushDurationSeconds,
       flossSecondsPerEdge,
+    flossFocusAdjustmentSeconds,
+      flossFocusAdjustmentSeconds,
       userId: activeHouseholdUser?.userId || null,
       savedAt: Date.now()
     });
@@ -1110,7 +1118,7 @@ function App() {
         setRotatingStartPersistStatus("error");
       }
     }
-  }, [brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
+  }, [brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -1133,9 +1141,11 @@ function App() {
       hygienistFocusModes,
       brushDurationSeconds,
       flossSecondsPerEdge,
+    flossFocusAdjustmentSeconds,
+      flossFocusAdjustmentSeconds,
       savedAt: Date.now()
     });
-  }, [activeHouseholdUser?.userId, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
+  }, [activeHouseholdUser?.userId, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -2340,6 +2350,9 @@ function App() {
         hygienistFocusModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
+    flossFocusAdjustmentSeconds,
+      flossFocusAdjustmentSeconds,
+        flossFocusAdjustmentSeconds,
         savedAt: Date.now()
       };
 
@@ -2359,6 +2372,9 @@ function App() {
         hygienistFocusModes,
         brushDurationSeconds,
         flossSecondsPerEdge,
+    flossFocusAdjustmentSeconds,
+      flossFocusAdjustmentSeconds,
+        flossFocusAdjustmentSeconds,
         savedAt: sessionToSave.savedAt
       });
       saveLastSession(sessionToSave);
@@ -2913,6 +2929,8 @@ function App() {
             brushDurationSeconds={brushDurationSeconds}
             flossSecondsPerEdge={flossSecondsPerEdge}
             onFlossSecondsPerEdgeChange={setFlossSecondsPerEdge}
+            flossFocusAdjustmentSeconds={flossFocusAdjustmentSeconds}
+            onFlossFocusAdjustmentSecondsChange={setFlossFocusAdjustmentSeconds}
             loading={loading.bpm}
             isMobile={device.isMobile}
           />
@@ -3068,6 +3086,7 @@ function App() {
                 bpmData={bpmData}
                 isFlossing={isFlossing}
                 flossSecondsPerEdge={flossSecondsPerEdge}
+                flossFocusAdjustmentSeconds={flossFocusAdjustmentSeconds}
                 timer={timer}
                 brushingPhase={brushingPhase}
                 values={values}
