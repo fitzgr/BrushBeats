@@ -3723,2451 +3723,3241 @@ select {
   margin: 0.75rem 0 0.95rem;
   padding: 0.85rem 0.9rem;
   border-radius: 14px;
-  background: rgba(16, 33, 37,…26214 tokens truncated…nsent !== "granted") {
-      setRotatingStartPersistStatus("storage-off");
-      return;
-    }
-
-    setRotatingStartPersistStatus("saving");
-  }
-
-  useEffect(() => {
-    if (analyticsConsent === "granted") {
-      initializeAnalytics();
-    }
-  }, [analyticsConsent]);
-
-  useEffect(() => {
-    if (analyticsConsent === "granted") {
-      trackEvent("workflow_step_view", { step: workflowStep });
-    }
-  }, [workflowStep, analyticsConsent]);
-
-  function handleAcceptAnalytics() {
-    const nextStatus = setAnalyticsConsent(true);
-    setAnalyticsConsentState(nextStatus);
-    initializeAnalytics();
-  }
-
-  function handleDeclineAnalytics() {
-    const nextStatus = setAnalyticsConsent(false);
-    setAnalyticsConsentState(nextStatus);
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function hydratePersistedState() {
-      if (storageConsent === "granted") {
-        const fallbackState = {
-          storageConsent,
-          storageBannerDismissed,
-          preferences: loadStoredPreferences(),
-          lastSession: loadLastSession(),
-          favoriteSongs: loadFavoriteSongs()
-        };
-        const persistedState = dbStatus.ready
-          ? await loadPersistedAppState(fallbackState)
-          : {
-              ...fallbackState,
-              household: null,
-              activeUser: null,
-              migrationState: null,
-              onboardingState: null,
-              onboardingDraft: null,
-              userDefaults: null
-            };
-
-        const scopedState = dbStatus.ready && persistedState.activeUser?.userId
-          ? await getUserScopedState(persistedState.activeUser.userId, {
-              defaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
-              lastSession: persistedState.lastSession,
-              favoriteSongs: persistedState.favoriteSongs || []
-            })
-          : {
-              defaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
-              lastSession: persistedState.lastSession,
-              favoriteSongs: persistedState.favoriteSongs || []
-            };
-
-        const overview = dbStatus.ready && persistedState.household?.householdId
-          ? await loadHouseholdOverview(persistedState.household.householdId)
-          : null;
-
-        if (cancelled) {
-          return;
-        }
-
-        if (persistedState.storageConsent && persistedState.storageConsent !== storageConsent) {
-          setStorageConsentState(persistedState.storageConsent);
-        }
-
-        if (typeof persistedState.storageBannerDismissed === "boolean" && persistedState.storageBannerDismissed !== storageBannerDismissed) {
-          setStorageBannerDismissedState(persistedState.storageBannerDismissed);
-        }
-
-        const savedPreferences = scopedState.defaults;
-        const savedSession = scopedState.lastSession;
-        const savedFavorites = scopedState.favoriteSongs || [];
-
-        if (savedPreferences) {
-          applySavedSession(savedPreferences);
-        } else if (savedSession) {
-          applySavedSession(savedSession);
-        }
-
-        restoredSessionRef.current = savedSession;
-        setBpmData(savedSession?.bpmSnapshot || null);
-        setLastSession(savedSession);
-        setFavoriteSongs(savedFavorites);
-        setHouseholdProfile(persistedState.household || null);
-        setActiveHouseholdUser(persistedState.activeUser || null);
-        setHouseholdOverview(overview);
-        setProgressDashboard(
-          dbStatus.ready && persistedState.activeUser?.userId
-            ? await loadUserProgressDashboard(persistedState.activeUser.userId, progressDashboardFilters, persistedState.household?.rewardSettings, persistedState.household?.goalSettings)
-            : null
-        );
-        setPersistedMigrationState(persistedState.migrationState || null);
-        setHouseholdOnboardingState(persistedState.onboardingState || null);
-        setHouseholdOnboardingUiState(persistedState.onboardingUiState || null);
-        setHouseholdSetupDraft(
-          persistedState.household?.householdId && !persistedState.onboardingState?.completedAt
-            ? buildHouseholdSetupDraft({
-                household: persistedState.household,
-                activeUser: persistedState.activeUser,
-                onboardingDraft: persistedState.onboardingDraft,
-                userDefaults: mergeStoredDefaults(persistedState.userDefaults, persistedState.preferences),
-                migrationState: persistedState.migrationState
-              })
-            : null
-        );
-        preferencesHydratedRef.current = true;
-        return;
-      }
-
-      if (storageConsent === "denied") {
-        clearStoredPreferences();
-        clearLastSession();
-      }
-
-      preferencesHydratedRef.current = false;
-      repeatSessionBootstrapRef.current = false;
-      restoredSessionRef.current = null;
-      setLastSession(null);
-      setFavoriteSongs([]);
-      setBpmData(null);
-      setAutoRestoredBrushView(false);
-      setHouseholdProfile(null);
-      setActiveHouseholdUser(null);
-      setHouseholdOverview(null);
-      setProgressDashboard(null);
-      setRecentUnlockedAchievements([]);
-      setPersistedMigrationState(null);
-      setHouseholdOnboardingState(null);
-      setHouseholdOnboardingUiState(null);
-      setHouseholdSetupDraft(null);
-    }
-
-    void hydratePersistedState();
-    return () => {
-      cancelled = true;
-    };
-  }, [dbStatus.ready, persistedStateRevision, progressDashboardFilters, storageBannerDismissed, storageConsent]);
-
-  useEffect(() => {
-    if (
-      storageConsent !== "granted" ||
-      !dbStatus.ready ||
-      !householdProfile?.householdId ||
-      !householdSetupDraft ||
-      householdOnboardingState?.completedAt
-    ) {
-      return;
-    }
-
-    void saveHouseholdOnboardingDraft(householdSetupDraft);
-  }, [dbStatus.ready, householdOnboardingState?.completedAt, householdProfile?.householdId, householdSetupDraft, storageConsent]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function refreshHouseholdOverview() {
-      if (storageConsent !== "granted" || !dbStatus.ready || !householdProfile?.householdId) {
-        setHouseholdOverview(null);
-        return;
-      }
-
-      const overview = await loadHouseholdOverview(householdProfile.householdId);
-      if (!cancelled) {
-        setHouseholdOverview(overview);
-      }
-    }
-
-    void refreshHouseholdOverview();
-    return () => {
-      cancelled = true;
-    };
-  }, [dbStatus.ready, householdProfile?.householdId, persistedStateRevision, storageConsent]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function refreshHouseholdManagement() {
-      if (storageConsent !== "granted" || !dbStatus.ready || !householdProfile?.householdId) {
-        setHouseholdManagement(null);
-        return;
-      }
-
-      const management = await loadHouseholdManagement(householdProfile.householdId);
-      if (!cancelled) {
-        setHouseholdManagement(management);
-      }
-    }
-
-    void refreshHouseholdManagement();
-    return () => {
-      cancelled = true;
-    };
-  }, [dbStatus.ready, householdProfile?.householdId, persistedStateRevision, storageConsent]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function refreshProgressDashboard() {
-      if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !householdOnboardingState?.completedAt) {
-        setProgressDashboard(null);
-        return;
-      }
-
-      const dashboard = await loadUserProgressDashboard(activeHouseholdUser.userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings);
-      if (!cancelled) {
-        setProgressDashboard(dashboard);
-      }
-    }
-
-    void refreshProgressDashboard();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeHouseholdUser?.userId, dbStatus.ready, householdOnboardingState?.completedAt, householdProfile?.goalSettings, householdProfile?.rewardSettings, persistedStateRevision, progressDashboardFilters, storageConsent]);
-
-  useEffect(() => {
-    if (!activeHouseholdUser?.userId) {
-      previousTrackedTeethRef.current = null;
-      return;
-    }
-
-    previousTrackedTeethRef.current = {
-      userId: activeHouseholdUser.userId,
-      top: Number(activeHouseholdUser.topTeethCount ?? values.top ?? 0),
-      bottom: Number(activeHouseholdUser.bottomTeethCount ?? values.bottom ?? 0),
-      stage: activeHouseholdUser.toothStage || toothAgeEstimate?.phase || "unknown"
-    };
-  }, [activeHouseholdUser?.bottomTeethCount, activeHouseholdUser?.topTeethCount, activeHouseholdUser?.toothStage, activeHouseholdUser?.userId, toothAgeEstimate?.phase, values.bottom, values.top]);
-
-  useEffect(() => {
-    const nextSnapshot = {
-      userId: activeHouseholdUser?.userId || null,
-      top: Number(values.top || 0),
-      bottom: Number(values.bottom || 0),
-      stage: toothAgeEstimate?.phase || "unknown"
-    };
-
-    if (
-      storageConsent !== "granted" ||
-      !dbStatus.ready ||
-      !householdOnboardingState?.completedAt ||
-      !activeHouseholdUser?.userId ||
-      !preferencesHydratedRef.current
-    ) {
-      previousTrackedTeethRef.current = nextSnapshot;
-      return;
-    }
-
-    const previousSnapshot = previousTrackedTeethRef.current;
-    if (!previousSnapshot || previousSnapshot.userId !== nextSnapshot.userId) {
-      previousTrackedTeethRef.current = nextSnapshot;
-      return;
-    }
-
-    if (
-      previousSnapshot.top === nextSnapshot.top &&
-      previousSnapshot.bottom === nextSnapshot.bottom &&
-      previousSnapshot.stage === nextSnapshot.stage
-    ) {
-      return;
-    }
-
-    const nextTotal = nextSnapshot.top + nextSnapshot.bottom;
-    const previousTotal = previousSnapshot.top + previousSnapshot.bottom;
-    const eventType = nextTotal > previousTotal
-      ? "tooth-added"
-      : nextTotal < previousTotal
-        ? "tooth-lost"
-        : previousSnapshot.stage !== nextSnapshot.stage
-          ? "stage-changed"
-          : "manual-adjustment";
-
-    previousTrackedTeethRef.current = nextSnapshot;
-
-    void (async () => {
-      const updatedUser = await updateUser(activeHouseholdUser.userId, {
-        topTeethCount: nextSnapshot.top,
-        bottomTeethCount: nextSnapshot.bottom,
-        totalTeethCount: nextTotal,
-        toothStage: nextSnapshot.stage
-      });
-      setActiveHouseholdUser(updatedUser);
-      const toothHistoryRecord = await logToothChange({
-        userId: activeHouseholdUser.userId,
-        householdId: householdProfile?.householdId,
-        eventType,
-        previousTopTeethCount: previousSnapshot.top,
-        previousBottomTeethCount: previousSnapshot.bottom,
-        newTopTeethCount: nextSnapshot.top,
-        newBottomTeethCount: nextSnapshot.bottom,
-        previousToothStage: previousSnapshot.stage,
-        newToothStage: nextSnapshot.stage,
-        reason: "phase3-progress-tracking"
-      });
-      const unlockedAchievements = await awardAchievementsForUser(activeHouseholdUser.userId, householdProfile?.householdId, {
-        sourceEventType: eventType,
-        sourceEventId: toothHistoryRecord.toothHistoryId,
-        sourceEventAt: toothHistoryRecord.recordedAt,
-        sourceContext: {
-          previousStage: previousSnapshot.stage,
-          newStage: nextSnapshot.stage
-        }
-      });
-      if (unlockedAchievements.length > 0) {
-        setRecentUnlockedAchievements((current) => [...unlockedAchievements, ...current].slice(0, 4));
-      }
-      setProgressDashboard(await loadUserProgressDashboard(activeHouseholdUser.userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings));
-      setPersistedStateRevision((current) => current + 1);
-    })().catch((trackingError) => {
-      setError(trackingError?.message || t("app.householdSetup.saveFailed"));
-    });
-  }, [activeHouseholdUser?.userId, toothAgeEstimate?.phase, dbStatus.ready, householdOnboardingState?.completedAt, householdProfile?.goalSettings, householdProfile?.householdId, householdProfile?.rewardSettings, progressDashboardFilters, storageConsent, t, values.bottom, values.top]);
-
-  useEffect(() => {
-    if (storageConsent !== "granted" || !preferencesHydratedRef.current) {
-      setRotatingStartPersistStatus(storageConsent === "granted" ? "idle" : "storage-off");
-      return;
-    }
-
-    const rotatingChanged =
-      lastRotatingPersistedRef.current.enabled !== rotatingStartEnabled ||
-      lastRotatingPersistedRef.current.index !== rotatingStartIndex;
-
-    const saved = saveStoredPreferences({
-      values,
-      filters: songFilters,
-      keyword,
-      brushingHand,
-      brushType,
-      rotatingStartEnabled,
-      rotatingStartIndex,
-      extendEnabled,
-      extendPreferenceVersion: 2,
-      brainChallengeEnabled,
-      brainChallengeNextHand,
-      overlayTheme: overlayThemeChoice,
-      hygienistFocusModes,
-      brushDurationSeconds,
-      userId: activeHouseholdUser?.userId || null,
-      savedAt: Date.now()
-    });
-
-    if (rotatingChanged) {
-      if (saved) {
-        lastRotatingPersistedRef.current = { enabled: rotatingStartEnabled, index: rotatingStartIndex };
-        setRotatingStartPersistStatus("saved");
-      } else {
-        setRotatingStartPersistStatus("error");
-      }
-    }
-  }, [brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
-
-  useEffect(() => {
-    if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
-      return;
-    }
-
-    void saveUserScopedDefaults(activeHouseholdUser.userId, {
-      values,
-      filters: songFilters,
-      keyword,
-      brushingHand,
-      brushType,
-      rotatingStartEnabled,
-      rotatingStartIndex,
-      extendEnabled,
-      extendPreferenceVersion: 2,
-      brainChallengeEnabled,
-      brainChallengeNextHand,
-      overlayTheme: overlayThemeChoice,
-      hygienistFocusModes,
-      brushDurationSeconds,
-      savedAt: Date.now()
-    });
-  }, [activeHouseholdUser?.userId, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
-
-  useEffect(() => {
-    if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
-      return;
-    }
-
-    void saveUserScopedFavoriteSongs(activeHouseholdUser.userId, favoriteSongs);
-  }, [activeHouseholdUser?.userId, dbStatus.ready, favoriteSongs, storageConsent]);
-
-  useEffect(() => {
-    if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current || !lastSession) {
-      return;
-    }
-
-    void saveUserScopedLastSession(activeHouseholdUser.userId, lastSession);
-  }, [activeHouseholdUser?.userId, dbStatus.ready, lastSession, storageConsent]);
-
-  useEffect(() => {
-    if (storageConsent !== "granted" || repeatSessionBootstrapRef.current || !lastSession?.song) {
-      return;
-    }
-
-    repeatSessionBootstrapRef.current = true;
-    // Preferences are already hydrated (from defaults, or the last session
-    // when no defaults exist). Resuming music must not replace fresh overlays
-    // with stale tooth modes from a previously saved brushing session.
-    setWorkflowStep("brush");
-    setAutoRestoredBrushView(true);
-    setSelectedSong(lastSession.song);
-    setError("");
-    setBpmData(lastSession.bpmSnapshot || null);
-
-    if (lastSession.youtube?.embedUrl) {
-      setPlayerData(lastSession.youtube);
-      return;
-    }
-
-    void selectSongWithOptionsRef.current?.(lastSession.song, { autoplay: false });
-  }, [lastSession, storageConsent]);
-
-  useEffect(() => {
-    if (brushingPhase !== "complete" || storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !householdProfile?.householdId) {
-      return;
-    }
-
-    const completionKey = `${activeHouseholdUser.userId}:${selectedSong?.title || ""}:${selectedSong?.artist || ""}:${sessionStartedAtRef.current || "none"}`;
-    if (loggedCompletedSessionRef.current === completionKey) {
-      return;
-    }
-
-    loggedCompletedSessionRef.current = completionKey;
-
-    void (async () => {
-      const createdSession = await createBrushingSession({
-        userId: activeHouseholdUser.userId,
-        householdId: householdProfile.householdId,
-        sessionType: "brushing",
-        startedAt: sessionStartedAtRef.current || new Date(Date.now() - Math.round(brushingMusicElapsedSeconds * 1000)).toISOString(),
-        completedAt: new Date().toISOString(),
-        durationSeconds: Math.max(0, Math.round(brushingMusicElapsedSeconds)),
-        targetDurationSeconds: Math.ceil(sessionTotalSeconds),
-        songTitle: selectedSong?.title || null,
-        artistName: selectedSong?.artist || null,
-        bpmUsed: Number(selectedSong?.bpm || bpmData?.searchBpm || 0),
-        topTeethCount: Number(values.top || 0),
-        bottomTeethCount: Number(values.bottom || 0),
-        totalTeethCount: Number(values.top || 0) + Number(values.bottom || 0),
-        performanceRating: "complete",
-        completed: true,
-        source: "phase3-progress-dashboard"
-      });
-      const unlockedAchievements = await awardAchievementsForUser(activeHouseholdUser.userId, householdProfile.householdId, {
-        relatedSessionId: createdSession.sessionId,
-        sourceEventType: "brushing-session-complete",
-        sourceEventId: createdSession.sessionId,
-        sourceEventAt: createdSession.completedAt,
-        sourceContext: {
-          sessionType: "brushing",
-          brushType,
-          toothStage: toothAgeEstimate?.phase || "unknown"
-        }
-      });
-      setRecentUnlockedAchievements(unlockedAchievements);
-      setProgressDashboard(await loadUserProgressDashboard(activeHouseholdUser.userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings));
-      setPersistedStateRevision((current) => current + 1);
-    })().catch((sessionError) => {
-      setError(sessionError?.message || t("app.householdSetup.saveFailed"));
-    });
-  }, [activeHouseholdUser?.userId, bpmData?.searchBpm, bpmData?.totalBrushingSeconds, brushDurationSeconds, brushType, brushingMusicElapsedSeconds, brushingPhase, sessionTotalSeconds, dbStatus.ready, householdProfile?.goalSettings, householdProfile?.householdId, householdProfile?.rewardSettings, progressDashboardFilters, selectedSong?.artist, selectedSong?.bpm, selectedSong?.title, storageConsent, t, toothAgeEstimate?.phase, values.bottom, values.top]);
-
-  async function handleAllowStorage() {
-    const nextStatus = setStorageConsent(true);
-    if (nextStatus !== "granted" || getStorageConsentStatus() !== "granted") {
-      throw new Error("This browser is blocking local storage. Check site storage permissions and try again.");
-    }
-
-    setStorageConsentState(nextStatus);
-    setStorageBannerDismissed(false);
-    setStorageBannerDismissedState(false);
-
-    if (!dbStatus.ready) {
-      return "fallback";
-    }
-
-    try {
-      const migrationStatus = await initializePhase2Migration();
-      if (typeof window !== "undefined") {
-        window.__brushbeatsMigrationStatus = migrationStatus;
-        window.dispatchEvent(new CustomEvent("brushbeats:migration-status", { detail: migrationStatus }));
-      }
-      if (migrationStatus?.kind === "migration-failed") {
-        setError(migrationStatus.error || t("app.migration.failedLegacyStorage"));
-        return "fallback";
-      }
-      setPersistedStateRevision((current) => current + 1);
-      setError("");
-      return "database";
-    } catch (setupError) {
-      setError(setupError?.message || t("app.migration.failedLegacyStorage"));
-      return "fallback";
-    }
-  }
-
-  async function handleDeclineStorage() {
-    const nextStatus = setStorageConsent(false);
-    setStorageConsentState(nextStatus);
-    clearStoredPreferences();
-    clearLastSession();
-    clearFavoriteSongs();
-    setLastSession(null);
-    setFavoriteSongs([]);
-    setHouseholdManagement(null);
-    setHouseholdOverview(null);
-    setProgressDashboard(null);
-    setRecentUnlockedAchievements([]);
-
-    if (!dbStatus.ready) {
-      return;
-    }
-
-    try {
-      await clearPersistedPhase2Data();
-      setPersistedStateRevision((current) => current + 1);
-      setMigrationNotice(null);
-      setError("");
-    } catch (clearError) {
-      setError(clearError?.message || t("app.householdSetup.saveFailed"));
-    }
-  }
-
-  function handleDismissStorageBanner() {
-    setStorageBannerDismissed(true);
-    setStorageBannerDismissedState(true);
-  }
-
-  async function handleConfirmStorageToggle() {
-    try {
-      if (storageToggleRequest === "enable") {
-        const storageMode = await handleAllowStorage();
-        setStorageToggleNotice(storageMode === "database"
-          ? "Device storage enabled. Your preferences and brushing sessions can now be saved locally."
-          : "Storage permission enabled, but the household database is unavailable. Brushing history may not be saved.");
-      } else if (storageToggleRequest === "disable") {
-        await handleDeclineStorage();
-        setStorageToggleNotice("Session storage disabled: saved preferences, last session, and favorites were cleared on this device.");
-      }
-    } catch (toggleError) {
-      setStorageToggleNotice(toggleError?.message || "Device storage could not be enabled.");
-      setError(toggleError?.message || "Device storage could not be enabled.");
-    } finally {
-      setStorageToggleRequest(null);
-    }
-  }
-
-  async function handleRetryLocalDatabase() {
-    const retry = typeof window !== "undefined" ? window.__brushbeatsRetryLocalDatabase : null;
-    if (typeof retry !== "function") {
-      setError("The database retry is unavailable in this version. Reload Brush Beats.");
-      return;
-    }
-
-    setDbRetrying(true);
-    try {
-      await retry();
-    } catch (retryError) {
-      setError(retryError?.message || "The household database could not be reopened.");
-    } finally {
-      setDbRetrying(false);
-    }
-  }
-
-  function handleCancelStorageToggle() {
-    setStorageToggleRequest(null);
-  }
-
-  function handleHouseholdSetupDraftChange(field, value) {
-    setHouseholdSetupDraft((current) => {
-      if (!current) {
-        return current;
-      }
-
-      if (field === "topTeethCount" || field === "bottomTeethCount") {
-        return {
-          ...current,
-          [field]: normalizeTeethDraftValue(value, current[field])
-        };
-      }
-
-      return {
-        ...current,
-        [field]: value
-      };
-    });
-  }
-
-  function handleAddHouseholdMember() {
-    setHouseholdSetupDraft((current) => {
-      if (!current) {
-        return current;
-      }
-
-      return {
-        ...current,
-        additionalMembers: [
-          ...(current.additionalMembers || []),
-          {
-            clientId: `member-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-            memberName: "",
-            topTeethCount: 16,
-            bottomTeethCount: 16
-          }
-        ].slice(0, 4)
-      };
-    });
-  }
-
-  function handleRemoveHouseholdMember(clientId) {
-    setHouseholdSetupDraft((current) => {
-      if (!current) {
-        return current;
-      }
-
-      return {
-        ...current,
-        additionalMembers: (current.additionalMembers || []).filter((member) => member.clientId !== clientId)
-      };
-    });
-  }
-
-  function handleAdditionalMemberChange(clientId, field, value) {
-    setHouseholdSetupDraft((current) => {
-      if (!current) {
-        return current;
-      }
-
-      return {
-        ...current,
-        additionalMembers: (current.additionalMembers || []).map((member) => {
-          if (member.clientId !== clientId) {
-            return member;
-          }
-
-          if (field === "topTeethCount" || field === "bottomTeethCount") {
-            return {
-              ...member,
-              [field]: normalizeTeethDraftValue(value, member[field])
-            };
-          }
-
-          return {
-            ...member,
-            [field]: value
-          };
-        })
-      };
-    });
-  }
-
-  async function handleDismissHouseholdSetup() {
-    setHouseholdOnboardingUiState({ dismissedAt: new Date().toISOString() });
-    await setHouseholdOnboardingUiDismissed(true);
-  }
-
-  async function handleReopenHouseholdSetup() {
-    if (!householdSetupDraft && householdProfile?.householdId) {
-      setHouseholdSetupDraft(
-        buildHouseholdSetupDraft({
-          household: householdProfile,
-          activeUser: activeHouseholdUser,
-          onboardingDraft: null,
-          userDefaults: {
-            values,
-            filters: songFilters,
-            keyword,
-            brushingHand,
-            brushType,
-            rotatingStartEnabled,
-            rotatingStartIndex,
-            hygienistFocusModes,
-            brushDurationSeconds
-          },
-          migrationState: persistedMigrationState
-        })
-      );
-    }
-
-    setHouseholdOnboardingUiState({ dismissedAt: null });
-    await setHouseholdOnboardingUiDismissed(false);
-    setWorkflowStep("teeth");
-  }
-
-  async function handleCompleteHouseholdSetup(event) {
-    event.preventDefault();
-
-    if (!householdProfile?.householdId || !householdSetupDraft) {
-      return;
-    }
-
-    setHouseholdSetupSaving(true);
-
-    try {
-      const result = await completeHouseholdOnboarding({
-        household: householdProfile,
-        activeUser: activeHouseholdUser,
-        draft: householdSetupDraft,
-        migrationState: persistedMigrationState
-      });
-
-      setHouseholdProfile(result.household);
-      setActiveHouseholdUser(result.user);
-      setHouseholdManagement(await loadHouseholdManagement(result.household.householdId));
-      setHouseholdOverview(await loadHouseholdOverview(result.household.householdId));
-      setProgressDashboard(await loadUserProgressDashboard(result.user.userId, progressDashboardFilters, result.household.rewardSettings, result.household.goalSettings));
-      setHouseholdOnboardingState({
-        completedAt: new Date().toISOString(),
-        householdId: result.household.householdId,
-        userId: result.user.userId,
-        reviewSource: householdSetupDraft.reviewSource
-      });
-      setHouseholdOnboardingUiState({ dismissedAt: null });
-      setHouseholdSetupDraft(null);
-      applySavedSession(result.defaults);
-      saveStoredPreferences(result.defaults);
-      trackEvent("phase2_household_setup_completed", {
-        review_source: householdSetupDraft.reviewSource,
-        migration_review: householdSetupDraft.reviewSource === "migration-review"
-      });
-    } catch (setupError) {
-      setError(setupError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdSetupSaving(false);
-    }
-  }
-
-  async function handlePreferredLanguageChange(nextLanguage) {
-    const nextFallbackInfo = await setPreferredSupportedLanguage(nextLanguage);
-    setLanguageFallbackState(nextFallbackInfo);
-  }
-
-  async function handleSaveHouseholdSettings(nextSettings) {
-    if (!householdProfile?.householdId) {
-      return;
-    }
-
-    setHouseholdManagementSaving(true);
-    setHouseholdManagementNotice("");
-    try {
-      const updatedHousehold = await saveHouseholdSettings(householdProfile.householdId, {
-        householdName: nextSettings?.householdName?.trim() || "BrushBeats Household",
-        rewardSettings: nextSettings?.rewardSettings || householdProfile.rewardSettings || {},
-        goalSettings: nextSettings?.goalSettings || householdProfile.goalSettings || {}
-      });
-      setHouseholdProfile(updatedHousehold);
-      setHouseholdManagement(await loadHouseholdManagement(updatedHousehold.householdId));
-      setHouseholdOverview(await loadHouseholdOverview(updatedHousehold.householdId));
-      if (activeHouseholdUser?.userId) {
-        setProgressDashboard(await loadUserProgressDashboard(activeHouseholdUser.userId, progressDashboardFilters, updatedHousehold.rewardSettings, updatedHousehold.goalSettings));
-      }
-      setError("");
-      setHouseholdManagementNotice(t("app.householdManagement.saved"));
-    } catch (householdError) {
-      setError(householdError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdManagementSaving(false);
-    }
-  }
-
-  async function handleSaveHouseholdMember(userId, draft) {
-    if (!householdProfile?.householdId) {
-      return;
-    }
-
-    setHouseholdManagementSaving(true);
-    setHouseholdManagementNotice("");
-    try {
-      const member = await saveHouseholdMember(householdProfile.householdId, {
-        userId,
-        ...draft
-      });
-      const [management, overview] = await Promise.all([
-        loadHouseholdManagement(householdProfile.householdId),
-        loadHouseholdOverview(householdProfile.householdId)
-      ]);
-
-      setHouseholdManagement(management);
-      setHouseholdOverview(overview);
-
-      if (member.userId === activeHouseholdUser?.userId) {
-        setActiveHouseholdUser(member);
-        applySavedSession(member);
-      }
-
-      setPersistedStateRevision((current) => current + 1);
-      setError("");
-      setHouseholdManagementNotice(t("app.householdManagement.saved"));
-    } catch (memberError) {
-      setError(memberError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdManagementSaving(false);
-    }
-  }
-
-  async function handleArchiveHouseholdMember(userId) {
-    if (!householdProfile?.householdId) {
-      return;
-    }
-
-    setHouseholdManagementSaving(true);
-    try {
-      const management = await archiveHouseholdMember(householdProfile.householdId, userId);
-      const [overview, scopedState] = await Promise.all([
-        loadHouseholdOverview(householdProfile.householdId),
-        management.household.activeUserId
-          ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
-              lastSession,
-              favoriteSongs
-            })
-          : Promise.resolve(null)
-      ]);
-
-      const nextActiveUser = management.members.find((member) => member.userId === management.household.activeUserId) || null;
-
-      setHouseholdManagement(management);
-      setHouseholdOverview(overview);
-      setActiveHouseholdUser(nextActiveUser);
-      setHouseholdProfile(management.household);
-
-      if (nextActiveUser && scopedState) {
-        if (scopedState.defaults) {
-          applySavedSession(scopedState.defaults);
-        }
-        setLastSession(scopedState.lastSession || null);
-        setFavoriteSongs(scopedState.favoriteSongs || []);
-        setProgressDashboard(await loadUserProgressDashboard(nextActiveUser.userId, progressDashboardFilters, management.household.rewardSettings, management.household.goalSettings));
-      }
-
-      setPersistedStateRevision((current) => current + 1);
-      setError("");
-    } catch (archiveError) {
-      setError(archiveError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdManagementSaving(false);
-    }
-  }
-
-  async function handleRestoreHouseholdMember(userId) {
-    if (!householdProfile?.householdId) {
-      return;
-    }
-
-    setHouseholdManagementSaving(true);
-    try {
-      setHouseholdManagement(await restoreHouseholdMember(householdProfile.householdId, userId));
-      setHouseholdOverview(await loadHouseholdOverview(householdProfile.householdId));
-      setPersistedStateRevision((current) => current + 1);
-      setError("");
-    } catch (restoreError) {
-      setError(restoreError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdManagementSaving(false);
-    }
-  }
-
-  async function handleDeleteHouseholdMember(userId) {
-    if (!householdProfile?.householdId) {
-      return;
-    }
-
-    setHouseholdManagementSaving(true);
-    try {
-      const management = await removeHouseholdMember(householdProfile.householdId, userId);
-      const [overview, scopedState] = await Promise.all([
-        loadHouseholdOverview(householdProfile.householdId),
-        management?.household?.activeUserId
-          ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
-              lastSession,
-              favoriteSongs
-            })
-          : Promise.resolve(null)
-      ]);
-
-      const nextActiveUser = management?.members?.find((member) => member.userId === management.household.activeUserId) || null;
-      setHouseholdManagement(management);
-      setHouseholdOverview(overview);
-      setActiveHouseholdUser(nextActiveUser);
-      setHouseholdProfile(management?.household || householdProfile);
-
-      if (nextActiveUser && scopedState) {
-        if (scopedState.defaults) {
-          applySavedSession(scopedState.defaults);
-        }
-        setLastSession(scopedState.lastSession || null);
-        setFavoriteSongs(scopedState.favoriteSongs || []);
-        setProgressDashboard(await loadUserProgressDashboard(nextActiveUser.userId, progressDashboardFilters, management.household.rewardSettings, management.household.goalSettings));
-      }
-
-      setPersistedStateRevision((current) => current + 1);
-      setError("");
-    } catch (removeError) {
-      setError(removeError?.message || t("app.householdSetup.saveFailed"));
-    } finally {
-      setHouseholdManagementSaving(false);
-    }
-  }
-
-  async function handleSwitchHouseholdUser(userId) {
-    if (!dbStatus.ready || !householdProfile?.householdId || !userId || userId === activeHouseholdUser?.userId) {
-      return;
-    }
-
-    try {
-      const [overview, scopedState] = await Promise.all([
-        switchActiveHouseholdUser(householdProfile.householdId, userId),
-        getUserScopedState(userId, {
-          defaults: {
-            values,
-            filters: songFilters,
-            keyword,
-            brushingHand,
-            brushType,
-            rotatingStartEnabled,
-            rotatingStartIndex,
-            hygienistFocusModes,
-            brushDurationSeconds
-          },
-          lastSession,
-          favoriteSongs
-        })
-      ]);
-
-      const nextActiveUser = overview?.members?.find((member) => member.userId === userId) || null;
-      const nextDefaults = scopedState.defaults;
-
-      if (nextDefaults) {
-        applySavedSession(nextDefaults);
-      }
-
-      setHouseholdOverview(overview);
-  setHouseholdManagement(await loadHouseholdManagement(householdProfile.householdId));
-      setActiveHouseholdUser(nextActiveUser);
-  setProgressDashboard(await loadUserProgressDashboard(userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings));
-      setRecentUnlockedAchievements([]);
-      setLastSession(scopedState.lastSession || null);
-      setFavoriteSongs(scopedState.favoriteSongs || []);
-      setBpmData(scopedState.lastSession?.bpmSnapshot || null);
-      setAutoRestoredBrushView(false);
-      setSelectedSong(null);
-      setPlayerData(null);
-      setQueuedStoredSongKey("");
-  loggedCompletedSessionRef.current = null;
-      setWorkflowStep("teeth");
-      trackEvent("phase3_active_user_switched", {
-        household_id: householdProfile.householdId,
-        user_id: userId
-      });
-    } catch (switchError) {
-      setError(switchError?.message || t("app.householdSetup.saveFailed"));
-    }
-  }
-
-  function handleQueueStoredSong(song, source = "favorites") {
-    if (!song?.title || !song?.artist) return;
-
-    const videoId = normalizeYoutubeVideoId(song.youtubeVideoId) ||
-      (source === "lastSession" ? parsePlayerVideoId(lastSession?.youtube) : null);
-    if (videoId) {
-      handleQueueVideo(song, source, { videoId });
-    } else {
-      setVideoPicker({ song, source });
-    }
-  }
-
-  function handleToggleFavoriteSong(song) {
-    if (storageConsent !== "granted") {
-      return;
-    }
-
-    const key = `${(song?.title || "").trim().toLowerCase()}::${(song?.artist || "").trim().toLowerCase()}`;
-    const exists = favoriteSongs.some((item) => `${(item?.title || "").trim().toLowerCase()}::${(item?.artist || "").trim().toLowerCase()}` === key);
-
-    if (exists) {
-      removeFavoriteSong(song);
-      setFavoriteSongs((current) => current.filter((item) => `${(item?.title || "").trim().toLowerCase()}::${(item?.artist || "").trim().toLowerCase()}` !== key));
-      return;
-    }
-
-    addFavoriteSong(song);
-    setFavoriteSongs((current) => [{ ...song, savedAt: Date.now() }, ...current.filter((item) => `${(item?.title || "").trim().toLowerCase()}::${(item?.artist || "").trim().toLowerCase()}` !== key)].slice(0, 25));
-  }
-
-  function openPrivacyModal() {
-    setActiveModal("privacy");
-  }
-
-  function openStorageInfoModal() {
-    setActiveModal("storage");
-  }
-
-  function closePrivacyModal() {
-    setActiveModal(null);
-  }
-
-  function prepareNextSessionStartSegment() {
-    if (rotatingStartEnabled) {
-      const safeIndex = clampValue(Math.floor(Number(rotatingStartIndex) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1);
-      const nextStartSegmentKey = ROTATING_START_SEGMENT_SEQUENCE[safeIndex];
-      setSessionStartSegmentKey(nextStartSegmentKey);
-      setRotatingStartIndex((safeIndex + 1) % ROTATING_START_SEGMENT_SEQUENCE.length);
-      return;
-    }
-
-    setSessionStartSegmentKey(null);
-  }
-
-  function beginBrushingCountdown() {
-    const totalSeconds = sessionTotalSeconds;
-    const startDelayMs = (sessionStartSegmentKey ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS) * 1000;
-    countdownDeadlineRef.current = Date.now() + startDelayMs;
-    setCountdownRemainingMs(startDelayMs);
-    setTimer({ running: false, remaining: totalSeconds });
-    setBrushingPhase("countdown");
-  }
-
-  function toSongKey(song) {
-    return `${(song?.title || "").trim().toLowerCase()}::${(song?.artist || "").trim().toLowerCase()}`;
-  }
-
-  function markSongAsPlayed(song) {
-    const songKey = toSongKey(song);
-    if (!songKey || songKey === "::") {
-      return;
-    }
-
-    playedSongsRef.current.add(songKey);
-  }
-
-  function pickRandomQueuedSong(currentSong, songPool = songs) {
-    const currentSongKey = toSongKey(currentSong);
-    const unplayedCandidates = songPool.filter((song) => {
-      const songKey = toSongKey(song);
-      return songKey !== currentSongKey && !playedSongsRef.current.has(songKey);
-    });
-
-    const fallbackCandidates = songPool.filter((song) => toSongKey(song) !== currentSongKey);
-    const candidates = unplayedCandidates.length > 0 ? unplayedCandidates : fallbackCandidates;
-
-    if (!candidates.length) {
-      return null;
-    }
-
-    return candidates[Math.floor(Math.random() * candidates.length)];
-  }
-
-  function queueNextGeneratedSong(currentSong, songPool = songs) {
-    const nextSong = pickRandomQueuedSong(currentSong, songPool);
-    queuedSongRef.current = nextSong;
-    setQueuedSongPreview(nextSong);
-    return nextSong;
-  }
-
-  useEffect(() => {
-    playedSongsRef.current = new Set();
-    queuedSongRef.current = null;
-    setQueuedSongPreview(null);
-  }, [bpmData?.searchBpm, keyword, songFilters.acousticness, songFilters.danceability, songFilters.tolerance, songRefreshSeed, totalTeeth]);
-
-  useEffect(() => {
-    if (!loading.bpm && !loading.songs && !loading.player) {
-      setBackendStatus("");
-      return;
-    }
-
-    const infoTimer = window.setTimeout(() => {
-      setBackendStatus(t("app.backendStatus.waking"));
-    }, 1800);
-
-    const detailTimer = window.setTimeout(() => {
-      setBackendStatus(t("app.backendStatus.connecting"));
-    }, 7000);
-
-    return () => {
-      window.clearTimeout(infoTimer);
-      window.clearTimeout(detailTimer);
-    };
-  }, [loading.bpm, loading.player, loading.songs, t]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const restoredSession = restoredSessionRef.current;
-    if (restoredSession) {
-      const restoredMatches =
-        restoredSession.values?.top === values.top &&
-        restoredSession.values?.bottom === values.bottom &&
-        restoredSession.brushDurationSeconds === brushDurationSeconds;
-
-      if (!restoredMatches) {
-        restoredSessionRef.current = null;
-      } else if (restoredSession.bpmSnapshot) {
-        setBpmData(restoredSession.bpmSnapshot);
-        restoredSessionRef.current = null;
-        return () => {
-          cancelled = true;
-        };
-      }
-
-      restoredSessionRef.current = null;
-    }
-
-    if (autoRestoredBrushView && workflowStep === "brush") {
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    function loadBpm() {
-      try {
-        setLoading((prev) => ({ ...prev, bpm: true }));
-        const data = calculateBpm({ ...values, totalBrushingSeconds: brushDurationSeconds });
-
-        if (!cancelled) {
-          setBpmData(data);
-          trackEvent("bpm_calculated", { top_teeth: values.top, bottom_teeth: values.bottom, search_bpm: data.searchBpm });
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err.message);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading((prev) => ({ ...prev, bpm: false }));
-        }
-      }
-    }
-
-    loadBpm();
-    return () => {
-      cancelled = true;
-    };
-  }, [autoRestoredBrushView, brushDurationSeconds, values, workflowStep]);
-
-  useEffect(() => {
-    if (timer.running || brushingPhase === "paused" || brushingPhase === "complete") {
-      return;
-    }
-
-    const nextSeconds = Math.ceil(sessionTotalSeconds);
-    setTimer((prev) => {
-      if (prev.remaining === nextSeconds && prev.running === false) {
-        return prev;
-      }
-
-      return { running: false, remaining: nextSeconds };
-    });
-  }, [brushingPhase, sessionTotalSeconds, timer.running]);
-
-  useEffect(() => {
-    if (brushingPhase !== "countdown") {
-      return;
-    }
-
-    if (countdownRemainingMs <= 0) {
-      const totalSeconds = sessionTotalSeconds;
-      countdownDeadlineRef.current = null;
-      setCountdownRemainingMs(0);
-      setTimer({ running: true, remaining: totalSeconds });
-      setBrushingPhase("running");
-      lastPlaybackTickRef.current = playbackSecondsRef.current;
-      return;
-    }
-
-    const intervalId = window.setInterval(() => {
-      const remaining = Math.max(0, (countdownDeadlineRef.current || 0) - Date.now());
-      setCountdownRemainingMs((previous) => (remaining > 0 && Math.abs(previous - remaining) < 20 ? previous : remaining));
-    }, 100);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [brushingPhase, countdownRemainingMs, sessionTotalSeconds]);
-
-  useEffect(() => {
-    if (!bpmData?.searchBpm || (workflowStep !== "music" && brushingPhase !== "running")) {
-      return;
-    }
-
-    let cancelled = false;
-
-    async function loadSongs() {
-      try {
-        setLoading((prev) => ({ ...prev, songs: true }));
-        const userMusicContext = buildUserMusicContext({
-          countryCode: geoCountry?.countryCode,
-          targetBpm: Number(bpmData.searchBpm || 120),
-          toothCount: totalTeeth,
-          genreHint: keyword,
-          ageBucket: inferMusicAgeBucket(effectiveAgeEstimate)
-        });
-        const result = await getSongs({
-          bpm: bpmData.searchBpm,
-          tolerance: songFilters.tolerance,
-          danceability: songFilters.danceability,
-          acousticness: songFilters.acousticness,
-          totalTeeth,
-          keyword,
-          seed: songRefreshSeed,
-          browserLanguage: userMusicContext.browserLanguage,
-          countryCode: userMusicContext.countryCode,
-          genreHint: userMusicContext.genreHint,
-          ageBucket: userMusicContext.ageBucket
-        });
-        const queryKey = `${totalTeeth}:${Math.round(bpmData.searchBpm)}:${songFilters.tolerance}:${songFilters.danceability}:${songFilters.acousticness}:${keyword.trim().toLowerCase()}`;
-        const seenForQuery = seenSongsByQueryRef.current.get(queryKey) || new Set();
-        const fetchedSongs = result.songs || [];
-        const unseenSongs = fetchedSongs.filter((song) => !seenForQuery.has(toSongKey(song)));
-
-        for (const song of unseenSongs) {
-          seenForQuery.add(toSongKey(song));
-        }
-
-        seenSongsByQueryRef.current.set(queryKey, seenForQuery);
-
-        if (!cancelled) {
-          setSongs(unseenSongs);
-          setSongsDebugInfo((previous) => ({
-            ...(previous || {}),
-            source: result.source,
-            queryUsed: result.queryUsed,
-            contextUsed: result.contextUsed,
-            geoSource: result.geoSource,
-            fetchedCount: fetchedSongs.length,
-            shownCount: unseenSongs.length
-          }));
-          setIsSongPoolExhausted(fetchedSongs.length > 0 && unseenSongs.length === 0);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err.message);
-          setSongs([]);
-          setSongsDebugInfo(null);
-          setIsSongPoolExhausted(false);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading((prev) => ({ ...prev, songs: false }));
-        }
-      }
-    }
-
-    const timeout = window.setTimeout(loadSongs, 300);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timeout);
-    };
-  }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, geoCountry?.countryCode, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep]);
-
-  function updateDraftSongFilter(key, value) {
-    setDraftSongFilters((prev) => ({ ...prev, [key]: value }));
-  }
-
-  function commitSongFilter(key, value) {
-    const nextFilters = { ...draftSongFilters, [key]: value };
-    setDraftSongFilters(nextFilters);
-    setSongFilters((prev) => {
-      if (
-        prev.tolerance === nextFilters.tolerance &&
-        prev.danceability === nextFilters.danceability &&
-        prev.acousticness === nextFilters.acousticness
-      ) {
-        return prev;
-      }
-
-      return nextFilters;
-    });
-  }
-
-  useEffect(() => {
-    if (!timer.running || brushingPhase !== "running") {
-      return;
-    }
-
-    const totalSeconds = sessionTotalSeconds;
-    const completed = brushingMusicElapsedSeconds >= totalSeconds - 0.000001;
-    const remaining = completed ? 0 : Math.max(1, Math.ceil(totalSeconds - brushingMusicElapsedSeconds));
-
-    setTimer((prev) => {
-      const nextRunning = !completed;
-      if (prev.remaining === remaining && prev.running === nextRunning) {
-        return prev;
-      }
-
-      return { running: nextRunning, remaining };
-    });
-
-    if (remaining <= 0) {
-      trackEvent("brushing_completed");
-      setBrushingPhase("complete");
-    }
-  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds]);
-
-  function issuePlayerCommand(type) {
-    setPlayerCommand((previous) => ({ type, nonce: previous.nonce + 1 }));
-  }
-
-  function handlePlaybackTick(seconds) {
-    setPlaybackSeconds(seconds);
-
-    if (brushingPhase === "awaitingPlayback" && seconds > 0) {
-      beginBrushingCountdown();
-      lastPlaybackTickRef.current = seconds;
-      return;
-    }
-
-    if (brushingPhase !== "running") {
-      lastPlaybackTickRef.current = seconds;
-      return;
-    }
-
-    const previousTick = lastPlaybackTickRef.current;
-    lastPlaybackTickRef.current = seconds;
-
-    if (typeof previousTick !== "number") {
-      return;
-    }
-
-    const delta = seconds - previousTick;
-
-    // New song starts near 0s; ignore negative jump and continue accumulating from subsequent ticks.
-    if (delta <= 0 || delta > 5) {
-      return;
-    }
-
-    setBrushingMusicElapsedSeconds((prev) => prev + delta);
-  }
-
-  function handlePlaybackDurationChange(duration) {
-    setSongDurationSeconds(Number(duration) || 0);
-  }
-
-  function handleQueueVideo(song, source, video) {
-    const videoId = normalizeYoutubeVideoId(video?.videoId);
-    if (!videoId) return;
-
-    const queuedSong = { ...song, youtubeVideoId: videoId };
-    latestVideoLookupRef.current += 1;
-    setLoading((previous) => ({ ...previous, player: false }));
-    setVideoPicker(null);
-    setSelectedSong(queuedSong);
-    setPlayerData({ ...video, videoId, embedUrl: buildYoutubeEmbedUrl(videoId) });
-    setSongDurationSeconds(0);
-    setError("");
-    if (source === "favorites" || source === "lastSession") {
-      trackEvent("stored_song_queued", { source, title: song.title, artist: song.artist });
-    }
-    trackEvent("song_selected", { title: song.title, artist: song.artist, source });
-    setAutoRestoredBrushView(false);
-    setQueuedStoredSongKey(source === "favorites" || source === "lastSession" ? toSongKey(song) : "");
-    setSongsDebugInfo((previous) => ({
-      ...(previous || {}),
-      selectionSource: source,
-      selectedTitle: song.title,
-      selectedArtist: song.artist,
-      youtubeMatchedTitle: video?.title || null,
-      youtubeMatchedChannel: video?.channelTitle || null,
-      youtubeQueryMode: "user-selected-video"
-    }));
-    queuedSongRef.current = null;
-    setQueuedSongPreview(null);
-    if (storageConsent === "granted") {
-      addFavoriteSong(queuedSong);
-      setFavoriteSongs((current) => [{ ...queuedSong, savedAt: Date.now() }, ...current.filter((item) => toSongKey(item) !== toSongKey(song))].slice(0, 25));
-    }
-    setAppView("brush");
-    setWorkflowStep("brush");
-  }
-
-  const preloadSharedYoutubeVideo = useCallback((videoId, videoTitle = "Artist Spotlight Video", source = "shared-video-id") => {
-    const safeVideoId = normalizeYoutubeVideoId(videoId);
-    const embedUrl = buildYoutubeEmbedUrl(safeVideoId);
-
-    if (!safeVideoId || !embedUrl) {
-      return false;
-    }
-
-    const normalizedTitle = String(videoTitle || "").trim() || "Artist Spotlight Video";
-    const artistLabel = activeHouseholdUser?.name
-      ? `${activeHouseholdUser.name} spotlight`
-      : "YouTube creator";
-
-    setAppView("brush");
-    setWorkflowStep("brush");
-    setAutoRestoredBrushView(false);
-    setQueuedStoredSongKey("");
-    queuedSongRef.current = null;
-    setQueuedSongPreview(null);
-
-    setSelectedSong({
-      title: normalizedTitle,
-      artist: artistLabel,
-      bpm: Number(bpmData?.searchBpm || 120)
-    });
-    setPlayerData({
-      videoId: safeVideoId,
-      embedUrl,
-      title: normalizedTitle,
-      channelTitle: "Shared YouTube Link"
-    });
-    setSongsDebugInfo((previous) => ({
-      ...(previous || {}),
-      selectionSource: source,
-      selectedTitle: normalizedTitle,
-      selectedArtist: artistLabel,
-      youtubeMatchedTitle: normalizedTitle,
-      youtubeMatchedChannel: "Shared YouTube Link",
-      youtubeQueryMode: "direct-video-id"
-    }));
-    setError("");
-    return true;
-  }, [activeHouseholdUser?.name, bpmData?.searchBpm]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    const rawVideoId = params.get("videoId") || params.get("yt") || params.get("v");
-    const sharedVideoId = normalizeYoutubeVideoId(rawVideoId);
-    if (!sharedVideoId || appliedSharedVideoRef.current === sharedVideoId) {
-      return;
-    }
-
-    const sharedTitle = params.get("videoTitle") || params.get("title") || "Artist Spotlight Video";
-    const applied = preloadSharedYoutubeVideo(sharedVideoId, sharedTitle, "shared-link");
-    if (applied) {
-      appliedSharedVideoRef.current = sharedVideoId;
-    }
-  }, [activeHouseholdUser?.name, bpmData?.searchBpm, preloadSharedYoutubeVideo]);
-
-  function handlePreviewArtistVideo({ videoId, title }) {
-    preloadSharedYoutubeVideo(videoId, title, "artist-page-preview");
-  }
-
-  useEffect(() => {
-    if (workflowStep !== "brush" || !selectedSong) {
-      return;
-    }
-
-    window.requestAnimationFrame(() => {
-      brushMapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }, [selectedSong, workflowStep]);
-
-  async function handleSelectSongWithOptions(song, options = { autoplay: false, source: "generated" }) {
-    const lookupId = latestVideoLookupRef.current + 1;
-    latestVideoLookupRef.current = lookupId;
-    setSelectedSong(song);
-    setSongDurationSeconds(0);
-    // Don't show the previous song's video while locating this song.
-    setPlayerData(null);
-    if (!loading.player) {
-      setLoading((prev) => ({ ...prev, player: true }));
-    }
-
-    try {
-      const video = await getYoutubeVideo({
-        title: song.title,
-        artist: song.artist
-      });
-
-      if (lookupId !== latestVideoLookupRef.current) {
-        return null;
-      }
-
-      const playableVideoId = parsePlayerVideoId(video);
-      if (!playableVideoId) {
-        const playbackWarning = video?.warning === "YOUTUBE_API_KEY is not configured."
-          ? "YouTube video search is not configured on this server. Add YOUTUBE_API_KEY in Render to enable music videos."
-          : "No playable YouTube video was found for this song. Return to Music and queue another track.";
-        setPlayerData({ playbackWarning });
-        setError("");
-        return null;
-      }
-      setPlayerData(video);
-      setSongsDebugInfo((previous) => ({
-        ...(previous || {}),
-        selectionSource: options.source || previous?.selectionSource || "generated",
-        selectedTitle: song.title,
-        selectedArtist: song.artist,
-        youtubeMatchedTitle: video?.title || null,
-        youtubeMatchedChannel: video?.channelTitle || null,
-        youtubeQueryMode: "direct-title-artist"
-      }));
-
-      // Keep legacy session restoration on the brushing guide.
-      setAppView("brush");
-      setWorkflowStep("brush");
-
-      if (options.autoplay && video?.embedUrl) {
-        setAutoplayToken((prev) => prev + 1);
-      }
-
-      setError("");
-      return video;
-    } catch (err) {
-      if (lookupId !== latestVideoLookupRef.current) {
-        return null;
-      }
-      setError("");
-      setPlayerData({
-        playbackWarning: "YouTube video search failed. Check the backend connection or try another song."
-      });
-      return null;
-    } finally {
-      if (lookupId === latestVideoLookupRef.current) {
-        setLoading((prev) => ({ ...prev, player: false }));
-      }
-    }
-  }
-  selectSongWithOptionsRef.current = handleSelectSongWithOptions;
-
-  function startBrushing(options = {}) {
-    if ((bpmData?.totalTeeth || 0) <= 0) {
-      setError(t("brushing.errors.needsTeeth"));
-      return;
-    }
-
-    if (!parsePlayerVideoId(playerData)) {
-      setError(playerData?.playbackWarning || t("brushing.errors.needsPlayback"));
-      return;
-    }
-
-    const totalSeconds = sessionTotalSeconds;
-    const shouldResume = Boolean(options.resumeFromPause);
-    const shouldRestartVideo = Boolean(options.restartVideo);
-
-    if (shouldResume) {
-      if (countdownRemainingMs > 0) {
-        countdownDeadlineRef.current = Date.now() + countdownRemainingMs;
-        setBrushingPhase("countdown");
-      } else {
-        lastPlaybackTickRef.current = playbackSeconds;
-        setTimer((previous) => ({ ...previous, running: true }));
-        setBrushingPhase("running");
-      }
-    } else {
-      prepareNextSessionStartSegment();
-      if (brainChallengeEnabled) {
-        const challengeHand = brainChallengeNextHand === "left" ? "left" : "right";
-        setSessionBrushingHand(challengeHand);
-        setBrainChallengeNextHand(challengeHand === "right" ? "left" : "right");
-      } else {
-        setSessionBrushingHand(null);
-      }
-      setBrushingMusicElapsedSeconds(0);
-      setPlaybackSeconds(shouldRestartVideo ? 0 : playbackSeconds);
-      lastPlaybackTickRef.current = shouldRestartVideo ? 0 : playbackSeconds;
-      setTimer({ running: false, remaining: totalSeconds });
-      setBrushingPhase("awaitingPlayback");
-    }
-
-    if (shouldResume) {
-      issuePlayerCommand("play");
-    } else if (shouldRestartVideo) {
-      issuePlayerCommand("restart");
-    } else {
-      issuePlayerCommand("play");
-    }
-
-    if (shouldResume) {
-      trackEvent("brushing_resumed", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, remaining_seconds: timer.remaining });
-      setError("");
-      return;
-    }
-
-    sessionStartedAtRef.current = new Date().toISOString();
-    loggedCompletedSessionRef.current = null;
-    setRecentUnlockedAchievements([]);
-
-    markSongAsPlayed(selectedSong);
-
-    const queuedSong = queueNextGeneratedSong(selectedSong);
-    if (queuedSong) {
-      trackEvent("song_auto_queued", { title: queuedSong.title, artist: queuedSong.artist, trigger: "start_brushing" });
-    }
-
-    if (storageConsent === "granted" && selectedSong?.title && selectedSong?.artist) {
-      const sessionToSave = {
-        song: {
-          title: selectedSong.title,
-          artist: selectedSong.artist,
-          bpm: selectedSong.bpm,
-          youtubeVideoId: selectedSong.youtubeVideoId
-        },
-        youtube: playerData?.embedUrl
-          ? {
-              embedUrl: playerData.embedUrl,
-              videoId: playerData.videoId
-            }
-          : undefined,
-        bpmSnapshot: bpmData,
-        values,
-        filters: songFilters,
-        keyword,
-        brushingHand,
-        brushType,
-        rotatingStartEnabled,
-        rotatingStartIndex,
-        extendEnabled,
-        extendPreferenceVersion: 2,
-        brainChallengeEnabled,
-        brainChallengeNextHand,
-        hygienistFocusModes,
-        brushDurationSeconds,
-        savedAt: Date.now()
-      };
-
-      saveStoredPreferences({
-        values,
-        filters: songFilters,
-        keyword,
-        brushingHand,
-        brushType,
-        rotatingStartEnabled,
-        rotatingStartIndex,
-        extendEnabled,
-        extendPreferenceVersion: 2,
-        brainChallengeEnabled,
-        brainChallengeNextHand,
-        overlayTheme: overlayThemeChoice,
-        hygienistFocusModes,
-        brushDurationSeconds,
-        savedAt: sessionToSave.savedAt
-      });
-      saveLastSession(sessionToSave);
-      setLastSession(sessionToSave);
-    }
-
-    trackEvent("brushing_started", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, duration_seconds: Math.ceil(totalSeconds), extend_enabled: extendEnabled });
-    const toothSelection = toothSelectionEvent(Number(values.top), Number(values.bottom));
-    if (toothSelection) trackEvent(toothSelection);
-    setError("");
-  }
-
-  function pauseBrushing() {
-    if (brushingPhase !== "running" && brushingPhase !== "countdown" && brushingPhase !== "awaitingPlayback") {
-      return;
-    }
-
-    setTimer((previous) => ({ ...previous, running: false }));
-    setBrushingPhase("paused");
-    lastPlaybackTickRef.current = playbackSeconds;
-    if (brushingPhase === "countdown" && countdownDeadlineRef.current) {
-      setCountdownRemainingMs(Math.max(0, countdownDeadlineRef.current - Date.now()));
-      countdownDeadlineRef.current = null;
-    }
-    issuePlayerCommand("pause");
-  }
-
-  function restartBrushing() {
-    const totalSeconds = sessionTotalSeconds;
-    const remainingSongSeconds = songDurationSeconds > 0 ? Math.max(0, songDurationSeconds - playbackSeconds) : null;
-    const startDelaySeconds = rotatingStartEnabled ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS;
-    const needsSongRestart = remainingSongSeconds !== null && remainingSongSeconds < totalSeconds + startDelaySeconds;
-    const confirmMessage = needsSongRestart
-      ? t("brushing.resetConfirmRestartSuggested", {
-          remaining: formatTime(Math.floor(remainingSongSeconds))
-        })
-      : t("brushing.resetConfirm");
-    const resetBrushOnly = typeof window === "undefined" ? true : window.confirm(confirmMessage);
-
-    if (!resetBrushOnly) {
-      issuePlayerCommand("reset");
-      setPlaybackSeconds(0);
-      lastPlaybackTickRef.current = 0;
-    } else if (needsSongRestart) {
-      setError(t("brushing.errors.songMayEndEarly", {
-        remaining: formatTime(Math.floor(remainingSongSeconds))
-      }));
-    }
-
-    setBrushingMusicElapsedSeconds(0);
-    setCountdownRemainingMs(0);
-    setSessionStartSegmentKey(null);
-    countdownDeadlineRef.current = null;
-    playOnCountdownEndRef.current = false;
-    sessionStartedAtRef.current = null;
-    loggedCompletedSessionRef.current = null;
-    setTimer({ running: false, remaining: totalSeconds });
-    setBrushingPhase("idle");
-    queuedSongRef.current = null;
-    setQueuedSongPreview(null);
-    trackEvent("brushing_reset", { song_title: selectedSong?.title, song_artist: selectedSong?.artist, duration_seconds: totalSeconds });
-    if (!needsSongRestart || !resetBrushOnly) {
-      setError("");
-    }
-  }
-
-  function handlePrimaryBrushAction() {
-    if (brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "awaitingPlayback") {
-      pauseBrushing();
-      return;
-    }
-
-    if (brushingPhase === "complete") {
-      const totalSeconds = sessionTotalSeconds;
-      issuePlayerCommand("reset");
-      setPlaybackSeconds(0);
-      lastPlaybackTickRef.current = 0;
-      setBrushingMusicElapsedSeconds(0);
-      setCountdownRemainingMs(0);
-      countdownDeadlineRef.current = null;
-      setSessionStartSegmentKey(null);
-      setTimer({ running: false, remaining: totalSeconds });
-      setBrushingPhase("idle");
-      return;
-    }
-
-    if (brushingPhase === "paused") {
-      startBrushing({ resumeFromPause: true });
-      return;
-    }
-
-    startBrushing({ restartVideo: brushingPhase === "complete" });
-  }
-
-  function handleBrushDurationChange(nextDuration) {
-    const safeDuration = Number(nextDuration || DEFAULT_BRUSH_DURATION_SECONDS);
-    setBrushDurationSeconds(safeDuration);
-  }
-
-  function handleProgressDashboardFilterChange(key, value) {
-    setProgressDashboardFilters((current) => ({
-      ...current,
-      [key]: value
-    }));
-  }
-
-  function updateValue(key, value) {
-    setValues((prev) => ({ ...prev, [key]: value }));
-  }
-
-  function regenerateSongs() {
-    setSongRefreshSeed((prev) => prev + 1);
-  }
-
-  function handleSongEnded(finalSeconds) {
-    if (brushingPhase !== "running" && brushingPhase !== "countdown" && brushingPhase !== "awaitingPlayback") {
-      return false;
-    }
-    if (brushingPhase === "running") {
-      const delta = finalSeconds - lastPlaybackTickRef.current;
-      const finalDelta = typeof lastPlaybackTickRef.current === "number" && delta > 0 && delta <= 5 ? delta : 0;
-      if (Number.isFinite(finalSeconds)) handlePlaybackTick(finalSeconds);
-      if (brushingMusicElapsedSeconds + finalDelta >= sessionTotalSeconds - 0.000001) return false;
-    }
-
-    trackEvent("song_playback_finished_during_brushing", {
-      song_title: selectedSong?.title,
-      song_artist: selectedSong?.artist,
-      queued_title: queuedSongRef.current?.title,
-      queued_artist: queuedSongRef.current?.artist
-    });
-    return true;
-  }
-
-  const subtitle = useMemo(() => {
-    if (!bpmData) {
-      return t("app.subtitle.withoutBpm", {
-        description: detectedBrusherProfile.description
-      });
-    }
-
-    return t("app.subtitle.withBpm", {
-      label: detectedBrusherProfile.label,
-      bpm: Math.round(bpmData.searchBpm),
-      secondsPerTooth: bpmData.secondsPerTooth,
-      transitionSeconds: bpmData.transitionBufferSeconds,
-      ageText: formatAgeDescription(t, effectiveAgeEstimate)
-    });
-  }, [bpmData, detectedBrusherProfile.description, detectedBrusherProfile.label, effectiveAgeEstimate, t]);
-
-  function formatTime(seconds) {
-    const minutes = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${minutes}:${secs.toString().padStart(2, "0")}`;
-  }
-
-  const primaryBrushActionLabel =
-    brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "awaitingPlayback"
-      ? t("brushing.pause")
-      : brushingPhase === "complete"
-        ? t("common.buttons.stopMusic")
-        : t("brushing.start", { duration: formatTime(Math.ceil(sessionTotalSeconds)) });
-
-  const showTopConsentNotices = workflowStep === "teeth";
-  const showAnalyticsConsentBanner = analyticsAvailable && analyticsConsent === "unknown";
-  const requiresHouseholdSetup =
-    appView === "brush" &&
-    storageConsent === "granted" &&
-    dbStatus.ready &&
-    householdProfile?.householdId &&
-    householdSetupDraft &&
-    !householdOnboardingUiState?.dismissedAt &&
-    !householdOnboardingState?.completedAt;
-  const showHouseholdOverview =
-    appView === "brush" &&
-    storageConsent === "granted" &&
-    dbStatus.ready &&
-    householdOnboardingState?.completedAt &&
-    householdOverview?.household;
-  const showHouseholdManagement =
-    appView === "brush" &&
-    storageConsent === "granted" &&
-    dbStatus.ready &&
-    householdOnboardingState?.completedAt &&
-    householdManagement?.household;
-
-  return (
-    <main
-      className={`app-shell ${device.isMobile ? "mobile-shell" : "desktop-shell"}${appView === "workshop" && !device.isMobile ? " workshop-shell" : ""}`}
-    >
-      {!(appView === "workshop" && !device.isMobile) && (
-      <header className="app-header">
-        <p className="eyebrow">
-          <span>{t("app.eyebrow")}</span>
-          {import.meta.env.VITE_GIT_SHA && (
-            <span className="top-commit-id" aria-label="Build commit id">#{import.meta.env.VITE_GIT_SHA.substring(0, 7)}</span>
-          )}
-        </p>
-        <h1>{device.isMobile ? t("app.title.mobile") : t("app.title.desktop")}</h1>
-        <p>{subtitle}</p>
-        <p className={`mode-chip ${device.mode}`}>{device.isMobile ? t("common.layouts.mobile") : t("common.layouts.desktop")}</p>
-        <div className="header-utility-row">
-          <button
-            type="button"
-            className="header-utility-btn"
-            onClick={() => setAppView((current) => (current === "story" ? "brush" : "story"))}
-          >
-            {appView === "story" ? "Return to brushing flow" : "My Story About the App"}
-          </button>
-          {!device.isMobile && (
-            <>
-              <button
-                type="button"
-                className="header-utility-btn"
-                onClick={() => setAppView((current) => (current === "workshop" || current === "history" ? "brush" : "workshop"))}
-              >
-                {appView === "workshop" || appView === "history" ? "Return to brushing flow" : "Open translation workshop"}
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-      )}
-
-      {showAnalyticsConsentBanner && (
-        <section className="consent-banner" role="region" aria-label="Privacy controls">
-          <p>
-            {t("privacy.analyticsMessage")}
-            <button type="button" className="privacy-link" onClick={openPrivacyModal}>
-              {t("common.buttons.privacyPolicy")}
-            </button>
-          </p>
-          <div className="consent-actions">
-            <button type="button" className="action-btn" onClick={handleAcceptAnalytics}>
-              {t("common.buttons.allowAnalytics")}
-            </button>
-            <button type="button" className="action-btn secondary" onClick={handleDeclineAnalytics}>
-              {t("common.buttons.decline")}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {appView === "workshop" && !device.isMobile ? (
-        <TranslationWorkshop
-          initialTargetLanguage={workshopInitialLanguage}
-          languageOptions={supportedLanguageOptions}
-          onExit={() => setAppView("brush")}
-        />
-      ) : appView === "story" ? (
-        <MyStoryPage onExit={() => setAppView("brush")} />
-      ) : appView === "artists" ? (
-        <ArtistPromoPage
-          onExit={() => setAppView("brush")}
-          onPreviewVideo={handlePreviewArtistVideo}
-          profileLabel={detectedBrusherProfile?.label}
-          activeUserName={activeHouseholdUser?.name}
-        />
-      ) : appView === "history" ? (
-        <VersionHistory
-          onExit={() => setAppView("brush")}
-          onOpenStory={() => setAppView("story")}
-        />
-      ) : (
-        <>
-      <nav className={`workflow-tabs ${device.isMobile ? "mobile-workflow-tabs" : "desktop-workflow-tabs"}`} aria-label={t("app.workflow.ariaLabel")}>
-          <button
-            type="button"
-            className={`workflow-tab${workflowStep === "teeth" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("teeth")}
-          >
-            {t("app.workflow.teeth")}
-          </button>
-          <button
-            type="button"
-            className={`workflow-tab${workflowStep === "music" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("music")}
-          >
-            {t("app.workflow.music")}
-          </button>
-          <button type="button" className="workflow-tab workflow-tab-coming-next" disabled>
-            3. {t("app.workflow.floss", { defaultValue: "Flossing" })}
-            <span className="workflow-coming-next-label">{t("app.workflow.comingNext", { defaultValue: "Coming next" })}</span>
-          </button>
-          <button
-            type="button"
-            className={`workflow-tab${workflowStep === "brush" ? " active" : ""}`}
-            onClick={() => setWorkflowStep("brush")}
-          >
-            4. {t("app.workflow.brush").replace(/^\s*\d+\s*[.)-]?\s*/, "")}
-          </button>
-      </nav>
-
-      {languageFallbackState.needsSupportedLanguageChoice && (
-        <section className="language-simulator-card" aria-label={t("settings.supportedLanguage.ariaLabel")}>
-          <div className="language-simulator-copy">
-            <strong>{t("settings.supportedLanguage.label")}</strong>
-            <span>{t("settings.supportedLanguage.hint", { requestedLanguage: languageFallbackState.requestedLanguage || t("settings.supportedLanguage.unknownLanguage") })}</span>
-          </div>
-          <label className="language-simulator-control">
-            <span>{t("settings.language")}</span>
-            <select
-              value={i18n.resolvedLanguage || i18n.language || "en"}
-              onChange={(event) => handlePreferredLanguageChange(event.target.value)}
-            >
-              {supportedLanguageOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </section>
-      )}
-
-      {showTopConsentNotices && storageConsent === "granted" && (
-        <p className="info-banner storage-enabled-summary" role="status">
-          <strong>Device storage: On.</strong>{" "}
-          {dbStatus.ready
-            ? "The local household database is available on this device."
-            : "Only browser fallback storage is available; brushing history might not be saved."}
-        </p>
-      )}
-
-      {showTopConsentNotices && storageConsent === "granted" && !dbStatus.ready && (
-        <section className="info-banner storage-diagnostic" role="alert">
-          <strong>Household database unavailable.</strong>{" "}
-          {dbStatus.errorMessage
-            ? `Browser error: ${dbStatus.errorName || "StorageError"} — ${dbStatus.errorMessage}`
-            : "The database has not finished opening or is blocked by the browser."}
-          <p>Family sign-in and brushing history require this local database. Retrying does not delete saved preferences.</p>
-          <button className="action-btn secondary" type="button" disabled={dbRetrying} onClick={handleRetryLocalDatabase}>
-            {dbRetrying ? "Retrying database…" : "Retry household database"}
-          </button>
-        </section>
-      )}
-
-      {showTopConsentNotices && storageConsent !== "granted" && !storageBannerDismissed && (
-        <section className="storage-banner" role="region" aria-label="Storage consent controls">
-          <p>
-            {t("privacy.storageMessage")}
-            <button type="button" className="privacy-link" onClick={openPrivacyModal}>
-              {t("common.buttons.privacyPolicy")}
-            </button>
-          </p>
-          <div className="consent-actions">
-            <button type="button" className="action-btn" onClick={() => setStorageToggleRequest("enable")}>
-              {t("common.buttons.allowStorage")}
-            </button>
-            <button type="button" className="action-btn secondary" onClick={() => setStorageToggleRequest("disable")}>
-              {t("common.buttons.optOut")}
-            </button>
-            <button type="button" className="action-btn secondary" onClick={handleDismissStorageBanner}>
-              {t("common.buttons.dismiss")}
-            </button>
-          </div>
-        </section>
-      )}
-
-      {migrationNotice?.kind === "imported-legacy-storage" && !error && <p className="info-banner">{t("app.migration.importedLegacyStorage")}</p>}
-      {migrationNotice?.kind === "bootstrapped-household" && !error && <p className="info-banner">{t("app.migration.bootstrappedHousehold")}</p>}
-      {migrationNotice?.kind === "migration-failed" && !error && <p className="error-banner">{t("app.migration.failedLegacyStorage")}</p>}
-
-      {backendStatus && !error && <p className="info-banner">{backendStatus}</p>}
-      {error && <p className="error-banner">{error}</p>}
-
-      {requiresHouseholdSetup && (
-        <HouseholdSetupPanel
-          t={t}
-          draft={householdSetupDraft}
-          saving={householdSetupSaving}
-          requiresMigrationReview={householdSetupDraft.reviewSource === "migration-review"}
-          onDraftChange={handleHouseholdSetupDraftChange}
-          onAdditionalMemberChange={handleAdditionalMemberChange}
-          onAddMember={handleAddHouseholdMember}
-          onRemoveMember={handleRemoveHouseholdMember}
-          onDismiss={handleDismissHouseholdSetup}
-          onSubmit={handleCompleteHouseholdSetup}
-        />
-      )}
-
-      {showHouseholdOverview && (
-        <HouseholdOverviewPanel
-          t={t}
-          overview={householdOverview}
-          onSwitchUser={handleSwitchHouseholdUser}
-        />
-      )}
-
-      {showHouseholdManagement && (
-        <HouseholdManagementPanel
-          key={`${householdManagement.household.householdId}:${householdManagement.household.updatedAt || "household"}:${householdManagement.members.length}:${householdManagement.archivedMembers.length}`}
-          t={t}
-          management={householdManagement}
-          activeUserId={activeHouseholdUser?.userId}
-          saving={householdManagementSaving}
-          saveNotice={householdManagementNotice}
-          onSaveHousehold={handleSaveHouseholdSettings}
-          onSaveMember={handleSaveHouseholdMember}
-          onArchiveMember={handleArchiveHouseholdMember}
-          onRestoreMember={handleRestoreHouseholdMember}
-          onRemoveMember={handleDeleteHouseholdMember}
-          onActivateMember={handleSwitchHouseholdUser}
-        />
-      )}
-
-      {rotatingStartInfoOpen && (
-        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setRotatingStartInfoOpen(false)}>
-          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="rotating-start-title" onClick={(event) => event.stopPropagation()}>
-            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setRotatingStartInfoOpen(false)}>×</button>
-            <h3 id="rotating-start-title">Rotate starting tooth</h3>
-            <p>Balanced brushing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
-            <p>When enabled, Brush Beats rotates through eight starting positions: top or bottom, left or right, and outside or inside. Across sessions, every part of the mouth gets a turn as the starting area.</p>
-          </section>
-        </div>
-      )}
-
-      {extendInfoOpen && (
-        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setExtendInfoOpen(false)}>
-          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="extend-info-title" onClick={(event) => event.stopPropagation()}>
-            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setExtendInfoOpen(false)}>×</button>
-            <h3 id="extend-info-title">Extend: how brushing time changes</h3>
-            <p><strong>Standard (Extend off):</strong> Your entire brushing session fits the time you selected. Hygienist-highlighted surfaces get about 1.5× the attention, so other surfaces receive a little less time.</p>
-            <p><strong>Extend on:</strong> First, every tooth surface gets an equal share of your selected brushing time. After the full-mouth pass, Brush Beats returns only to the highlighted surfaces and gives each the same brushing time again.</p>
-            <p>Extend adds that focused second pass <strong>after</strong> your selected time. A two- or three-second starting cue shows the nearest highlighted tooth on the finishing jaw first, when available; short brush-move pauses are added when highlighted surfaces are apart, with more time for top-to-bottom moves. Rotate starting tooth also changes the starting order of this pass.</p>
-          </section>
-        </div>
-      )}
-
-      {brainChallengeInfoOpen && (
-        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setBrainChallengeInfoOpen(false)}>
-          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="brain-challenge-title" onClick={(event) => event.stopPropagation()}>
-            <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setBrainChallengeInfoOpen(false)}>×</button>
-            <h3 id="brain-challenge-title">Alternate: starting hand</h3>
-            <p>Break up your usual brushing pattern by alternating which hand you start with each session. Using your non-dominant hand can make a familiar task feel novel and challenge coordination and attention.</p>
-            <p>When enabled, Brush Beats switches your starting hand between left and right each new session and shows the starting hand before brushing begins. When disabled, your regular saved hand is used.</p>
-          </section>
-        </div>
-      )}
-
-      {workflowStep === "teeth" && (
-        <section className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-step-layout"}`}>
-          <BPMCalculator
-            brushingHand={brushingHand}
-            brushType={brushType}
-            rotatingStartEnabled={rotatingStartEnabled}
-            rotatingStartPersistStatus={rotatingStartPersistStatus}
-            onBrushingHandChange={setBrushingHand}
-            onBrushTypeChange={setBrushType}
-            onRotatingStartEnabledChange={handleRotatingStartEnabledChange}
-            brushDurationOptions={BRUSH_DURATION_OPTIONS}
-            onBrushDurationChange={handleBrushDurationChange}
-            isBrushControlsLocked={brushingPhase === "running" || brushingPhase === "countdown" || brushingPhase === "paused"}
-            values={values}
-            onChange={updateValue}
-            onContinueToMusic={() => setWorkflowStep("music")}
-            bpmData={bpmData}
-            brushDurationSeconds={brushDurationSeconds}
-            loading={loading.bpm}
-            isMobile={device.isMobile}
-          />
-        </section>
-      )}
-
-      {workflowStep === "music" && (
-        <section className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-step-layout"}`}>
-          {storageConsent === "granted" && (lastSession?.song || favoriteSongs.length > 0) && (
-            <section className="stored-picks-panel" aria-live="polite">
-              <strong>{t("music.favorites.title")}</strong>
-              {lastSession?.song && (
-                <div className="stored-pick-row">
-                  <span>{t("music.favorites.lastSession", { title: lastSession.song.title, artist: lastSession.song.artist })}</span>
-                  <button
-                    type="button"
-                    className={`action-btn secondary${queuedStoredSongKey === toSongKey(lastSession.song) ? " is-queued" : ""}`}
-                    onClick={() => handleQueueStoredSong(lastSession.song, "lastSession")}
-                  >
-                    {queuedStoredSongKey === toSongKey(lastSession.song) ? t("common.buttons.queued") : t((normalizeYoutubeVideoId(lastSession.song.youtubeVideoId) || parsePlayerVideoId(lastSession.youtube)) ? "common.buttons.queue" : "music.videoPicker.select")}
-                  </button>
-                </div>
-              )}
-              {favoriteSongs.slice(0, 8).map((song) => (
-                <div key={`${song.title}-${song.artist}`} className="stored-pick-row">
-                  <span>{song.title} - {song.artist}</span>
-                  <div className="stored-pick-actions">
-                    <button
-                      type="button"
-                      className={`action-btn secondary${queuedStoredSongKey === toSongKey(song) ? " is-queued" : ""}`}
-                      onClick={() => handleQueueStoredSong(song, "favorites")}
-                    >
-                      {queuedStoredSongKey === toSongKey(song) ? t("common.buttons.queued") : t(normalizeYoutubeVideoId(song.youtubeVideoId) ? "common.buttons.queue" : "music.videoPicker.select")}
-                    </button>
-                    <button type="button" className="action-btn secondary" onClick={() => handleToggleFavoriteSong(song)}>{t("music.favorites.remove")}</button>
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-          {videoPicker && (
-            <SongVideoPicker
-              key={toSongKey(videoPicker.song)}
-              song={videoPicker.song}
-              onClose={() => setVideoPicker(null)}
-              onChoose={(video) => handleQueueVideo(videoPicker.song, videoPicker.source, video)}
-            />
-          )}
-          <SongList
-            songs={songs}
-            exhausted={isSongPoolExhausted}
-            loading={loading.songs}
-            tolerance={draftSongFilters.tolerance}
-            danceability={draftSongFilters.danceability}
-            acousticness={draftSongFilters.acousticness}
-            keyword={keyword}
-            isMobile={device.isMobile}
-            onToleranceChange={(value) => updateDraftSongFilter("tolerance", value)}
-            onDanceabilityChange={(value) => updateDraftSongFilter("danceability", value)}
-            onAcousticnessChange={(value) => updateDraftSongFilter("acousticness", value)}
-            onCommitTolerance={(value) => commitSongFilter("tolerance", value)}
-            onCommitDanceability={(value) => commitSongFilter("danceability", value)}
-            onCommitAcousticness={(value) => commitSongFilter("acousticness", value)}
-            onKeywordChange={setKeyword}
-            onSelectSong={(song) => setVideoPicker({ song, source: "generated" })}
-            onRegenerate={regenerateSongs}
-            favorites={favoriteSongs}
-            onToggleFavorite={handleToggleFavoriteSong}
-          />
-        </section>
-      )}
-
-      {workflowStep === "brush" && (
-        <section ref={brushMapSectionRef} className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-brush-layout"}`}>
-          <section className={`card brush-actions-card ${device.isMobile ? "" : "desktop-step-card"}`.trim()}>
-            <h2>{t("brushing.controlsTitle")}</h2>
-            {selectedSong && (
-              <>
-                <p className="brush-selected-song">{t("brushing.selectedSong", { title: selectedSong.title, artist: selectedSong.artist })}</p>
-                {loading.player && <p className="info-banner" role="status">Finding a YouTube video for this song…</p>}
-                {!loading.player && !parsePlayerVideoId(playerData) && (
-                  <p className="error-banner" role="alert">
-                    {playerData?.playbackWarning || "No playable YouTube video is ready. Return to Music and queue a song."}
-                  </p>
-                )}
-                {queuedSongPreview && brushingPhase === "running" && (
-                  <p className="brush-next-song">{t("brushing.upNext", { title: queuedSongPreview.title, artist: queuedSongPreview.artist })}</p>
-                )}
-              </>
-            )}
-            {!device.isMobile && (
-              <>
-                {brushingPhase === "complete" && (
-                  <section className="success-banner brush-success-banner" aria-live="polite">
-                    <span className="sparkle-stars" aria-hidden="true">✦ ✧ ✦</span>
-                    <p>{completionBannerMessage}</p>
-                  </section>
-                )}
-                <p className="timer-note">{t("brushing.timerNote")}</p>
-              </>
-            )}
-          </section>
-
-          <Player
-            selectedSong={selectedSong}
-            playerData={playerData}
-            loading={loading.player}
-            brushingPhase={brushingPhase}
-            isMobile={device.isMobile}
-            compactMobileFrame={device.isMobile && workflowStep === "brush"}
-            showRestoredSessionBadge={device.isMobile && autoRestoredBrushView}
-            autoplayToken={autoplayToken}
-            playbackCommand={playerCommand}
-            onPlaybackTick={handlePlaybackTick}
-            onPlaybackDurationChange={handlePlaybackDurationChange}
-            onSongEnded={handleSongEnded}
-          >
-            <>
-              {device.isMobile && (
-                <div className="mobile-rotate-start-row">
-                  <label className="brush-start-rotation-toggle-row guide-rotate-start-copy" aria-label="rotate starting tooth">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(rotatingStartEnabled)}
-                      onChange={(event) => handleRotatingStartEnabledChange(event.target.checked)}
-                    />
-                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setRotatingStartInfoOpen(true); }}>Rotate</button>
-                  </label>
-                  <label className="brush-start-rotation-toggle-row extend-mode-copy">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(extendEnabled)}
-                      disabled={["running", "paused", "countdown", "awaitingPlayback"].includes(brushingPhase)}
-                      onChange={(event) => setExtendEnabled(event.target.checked)}
-                    />
-                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setExtendInfoOpen(true); }}>Extend</button>
-                  </label>
-                  <label className="brush-start-rotation-toggle-row brain-challenge-copy">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(brainChallengeEnabled)}
-                      onChange={(event) => setBrainChallengeEnabled(event.target.checked)}
-                    />
-                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setBrainChallengeInfoOpen(true); }}>
-                      Alternate
-                    </button>
-                  </label>
-                </div>
-              )}
-              <BrushingGuide
-                key={`guide-embedded-${device.isMobile ? "mobile" : "desktop"}-${values.top}-${values.bottom}-${brushDurationSeconds}`}
-                bpmData={bpmData}
-                timer={timer}
-                brushingPhase={brushingPhase}
-                values={values}
-                selectedBpm={selectedBrushBpm}
-                isMobile={device.isMobile}
-                playbackSeconds={playbackSeconds}
-                brushingMusicElapsedSeconds={brushingMusicElapsedSeconds}
-                sessionTotalSeconds={sessionTotalSeconds}
-                extendEnabled={extendEnabled}
-                onExtendEnabledChange={setExtendEnabled}
-                onExtendInfoClick={() => setExtendInfoOpen(true)}
-                startCountdownRemainingMs={countdownRemainingMs}
-                rotatingStartCueMs={ROTATING_START_CUE_MS}
-                sessionStartSegmentKey={sessionStartSegmentKey}
-                brushingHand={sessionBrushingHand || brushingHand}
-                showStartingHandCue={brainChallengeEnabled}
-                brushType={brushType}
-                hideIntro
-                onCueChange={setBrushControlCue}
-                completionMessage={completionMessage}
-                brushControlCue={brushControlCue}
-                primaryBrushActionLabel={primaryBrushActionLabel}
-                onPrimaryBrushAction={handlePrimaryBrushAction}
-                onRestartBrushing={restartBrushing}
-                rotatingStartEnabled={rotatingStartEnabled}
-                onRotatingStartEnabledChange={handleRotatingStartEnabledChange}
-                onRotatingStartInfoClick={() => setRotatingStartInfoOpen(true)}
-                brainChallengeEnabled={brainChallengeEnabled}
-                onBrainChallengeEnabledChange={setBrainChallengeEnabled}
-                onBrainChallengeInfoClick={() => setBrainChallengeInfoOpen(true)}
-                ageUiProfile={ageUiProfile}
-                embedded
-                enableHygienistFocus={enableHygienistFocusExperience}
-                hygienistFocusModes={hygienistFocusModes}
-                onHygienistFocusModesChange={handleHygienistFocusModesChange}
-              />
-              {device.isMobile && brushingPhase === "complete" && (
-                <section className="success-banner brush-success-banner" aria-live="polite">
-                  <span className="sparkle-stars" aria-hidden="true">✦ ✧ ✦</span>
-                  <p>{completionBannerMessage}</p>
-                </section>
-              )}
-            </>
-          </Player>
-        </section>
-      )}
-
-        </>
-      )}
-
-      <footer className="credit-strip" id="credit">
-        <p>
-          {t("footer.poweredBy")}
-          <a href="https://getsongbpm.com" target="_blank" rel="noreferrer">
-            GetSongBPM
-          </a>
-        </p>
-        {analyticsAvailable && (
-          <div className="privacy-controls">
-            <span>{t("footer.analytics", { state: analyticsConsent === "granted" ? t("common.states.on") : t("common.states.off") })}</span>
-            <button type="button" className="privacy-toggle" onClick={openPrivacyModal}>
-              {t("common.buttons.privacyPolicy")}
-            </button>
-            {analyticsConsent === "granted" ? (
-              <button type="button" className="privacy-toggle" onClick={handleDeclineAnalytics}>
-                {t("common.buttons.turnOff")}
-              </button>
-            ) : (
-              <button type="button" className="privacy-toggle" onClick={handleAcceptAnalytics}>
-                {t("common.buttons.turnOn")}
-              </button>
-            )}
-          </div>
-        )}
-        <div className="privacy-controls">
-          <button
-            type="button"
-            className="privacy-toggle"
-            onClick={() => setAppView((current) => (current === "artists" ? "brush" : "artists"))}
-          >
-            {appView === "artists" ? "Return to brushing flow" : "For Artists"}
-          </button>
-          <span>{t("footer.sessionStorage", { state: storageConsent === "granted" ? t("common.states.on") : t("common.states.off") })}</span>
-          {storageConsent === "granted" ? (
-            <button type="button" className="privacy-toggle" onClick={() => setStorageToggleRequest("disable")}>
-              {t("common.buttons.turnOff")}
-            </button>
-          ) : (
-            <button type="button" className="privacy-toggle" onClick={() => setStorageToggleRequest("enable")}>
-              {t("common.buttons.turnOn")}
-            </button>
-          )}
-          {storageConsent === "granted" && dbStatus.ready && householdProfile?.householdId && !householdOnboardingState?.completedAt && (
-            <button type="button" className="privacy-toggle" onClick={handleReopenHouseholdSetup}>
-              {t("common.buttons.householdSetup")}
-            </button>
-          )}
-          <button type="button" className="privacy-toggle" onClick={openStorageInfoModal}>
-            {t("common.buttons.storageNotice")}
-          </button>
-          <button type="button" className="privacy-toggle" onClick={() => setAppView("history")}>
-            {t("common.buttons.versionHistory")}
-          </button>
-          <button
-            type="button"
-            className="privacy-toggle"
-            onClick={() => setAppView((current) => (current === "story" ? "brush" : "story"))}
-          >
-            {appView === "story" ? "Return to brushing flow" : "About the Developer"}
-          </button>
-        </div>
-        {storageToggleNotice && <p className="storage-toggle-notice" aria-live="polite">{storageToggleNotice}</p>}
-      </footer>
-
-      {storageToggleRequest && (
-        <div className="privacy-modal-overlay" role="presentation" onClick={handleCancelStorageToggle}>
-          <section
-            className="privacy-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Session storage confirmation"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2>Confirm Session Storage Change</h2>
-            {storageToggleRequest === "enable" ? (
-              <>
-                <p>
-                  Turning this on stores your preferences, recent session, and favorite songs on this device so your experience can resume quickly.
-                </p>
-                <p>
-                  This can include playback choices and profile-related settings used to personalize brushing flow.
-                </p>
-              </>
-            ) : (
-              <>
-                <p>
-                  Turning this off clears locally saved preferences, recent session data, and favorites for this browser.
-                </p>
-                <p>
-                  You can still use BrushBeats, but personalization and restore features will be limited until storage is re-enabled.
-                </p>
-              </>
-            )}
-            <div className="privacy-modal-actions">
-              <button type="button" className="action-btn secondary" onClick={handleCancelStorageToggle}>
-                Cancel
-              </button>
-              <button type="button" className="action-btn" onClick={handleConfirmStorageToggle}>
-                {storageToggleRequest === "enable" ? "Enable session storage" : "Disable session storage"}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {activeModal && (
-        <div className="privacy-modal-overlay" role="presentation" onClick={closePrivacyModal}>
-          <section
-            className="privacy-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label={activeModal === "privacy" ? t("privacy.modalTitle") : t("privacy.storageModalTitle")}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2>{activeModal === "privacy" ? t("privacy.modalTitle") : t("privacy.storageModalTitle")}</h2>
-            {activeModal === "privacy" ? (
-              <>
-                <p>{t("privacy.modalBody1")}</p>
-                <p>{t("privacy.modalBody2")}</p>
-                <p>{t("privacy.modalBody3")}</p>
-                <p>{t("privacy.modalBody4")}</p>
-              </>
-            ) : (
-              <>
-                <p>{t("privacy.storageModalBody1")}</p>
-                <p>{t("privacy.storageModalBody2")}</p>
-                <p>{t("privacy.storageModalBody3")}</p>
-                <p>{t("privacy.storageModalBody4")}</p>
-              </>
-            )}
-            <div className="privacy-modal-actions">
-              <button type="button" className="action-btn secondary" onClick={closePrivacyModal}>
-                {t("common.buttons.close")}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-    </main>
-  );
+  background: rgba(16, 33, 37, 0.04);
+  border: 1px solid rgba(16, 33, 37, 0.1);
 }
 
-export default App;
+.player-sync-copy {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.player-sync-copy strong {
+  color: var(--accent-deep);
+}
+
+.player-sync-copy span,
+.player-sync-offset {
+  font-size: 0.86rem;
+  color: #425255;
+}
+
+.player-sync-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.player-sync-actions .action-btn {
+  padding: 0.58rem 0.7rem;
+}
+
+.hand-orientation-panel {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.hand-orientation-header {
+  display: grid;
+  gap: 0.15rem;
+  margin-bottom: 0.75rem;
+}
+
+.visual-only-header {
+  margin-bottom: 0.3rem;
+}
+
+.hand-orientation-header strong {
+  font-size: 1rem;
+  color: var(--accent-deep);
+}
+
+.hand-orientation-header span:last-child {
+  font-size: 0.88rem;
+  color: #425255;
+}
+
+.hand-orientation-board {
+  position: relative;
+  min-height: 156px;
+  max-width: 300px;
+  margin: 0 auto;
+  border-radius: 18px;
+  border: 0;
+  background: radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.72), rgba(250, 241, 226, 0.84) 58%, rgba(239, 225, 199, 0.92) 100%);
+  box-shadow: none;
+  overflow: hidden;
+  transition: border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease;
+}
+
+.hand-orientation-board::before {
+  content: "";
+  position: absolute;
+  inset: 8px 12px;
+  border-radius: 18px;
+  border: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+.hand-orientation-board.running {
+  border-color: rgba(201, 109, 20, 0.26);
+}
+
+.hand-orientation-board.transition {
+  border-color: rgba(46, 126, 194, 0.34);
+}
+
+.hand-orientation-board.complete {
+  opacity: 0.62;
+}
+
+.orientation-focus-halo {
+  position: absolute;
+  left: 27%;
+  top: 18%;
+  width: 46%;
+  height: 28%;
+  border-radius: 999px;
+  background: radial-gradient(circle at center, rgba(255, 205, 139, 0.55), rgba(255, 222, 186, 0.18) 58%, rgba(255, 255, 255, 0) 100%);
+  filter: blur(2px);
+  transition: left 220ms ease, top 220ms ease, opacity 180ms ease, transform 180ms ease;
+  pointer-events: none;
+}
+
+.hand-orientation-board.transition .orientation-focus-halo {
+  background: radial-gradient(circle at center, rgba(154, 213, 255, 0.5), rgba(220, 240, 255, 0.16) 60%, rgba(255, 255, 255, 0) 100%);
+}
+
+.hand-orientation-board.complete .orientation-focus-halo {
+  opacity: 0.35;
+}
+
+.hand-orientation-board.focus-top-right .orientation-focus-halo {
+  left: 27%;
+  top: 18%;
+}
+
+.hand-orientation-board.focus-bottom-left .orientation-focus-halo {
+  left: 27%;
+  top: 60%;
+}
+
+.hand-orientation-board.focus-bottom-right .orientation-focus-halo {
+  left: 27%;
+  top: 60%;
+}
+
+.orientation-static-demo {
+  position: absolute;
+  left: 32%;
+  top: 28%;
+  width: 124px;
+  height: 38px;
+  pointer-events: none;
+  transition: left 220ms ease, top 220ms ease, opacity 180ms ease;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+}
+
+.orientation-static-demo.focus-top-right {
+  left: 68%;
+  top: 28%;
+}
+
+.orientation-static-demo.focus-bottom-left {
+  left: 32%;
+  top: 72%;
+}
+
+.orientation-static-demo.focus-bottom-right {
+  left: 68%;
+  top: 72%;
+}
+
+.orientation-static-demo.facing-left {
+  flex-direction: row-reverse;
+}
+
+.orientation-demo-hand {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px 999px 12px 12px;
+  background: linear-gradient(180deg, #ffd8ba, #f0a36f);
+  box-shadow: inset 0 -3px 5px rgba(159, 96, 52, 0.2);
+}
+
+.orientation-demo-head {
+  position: relative;
+  width: 24px;
+  height: 22px;
+  display: block;
+}
+
+.orientation-demo-bristles {
+  position: absolute;
+  inset: 2px 0 2px 0;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f5fcff, #8fd1ff);
+  border: 1px solid rgba(36, 96, 156, 0.24);
+  box-shadow: inset 0 -4px 0 rgba(36, 96, 156, 0.15);
+}
+
+.orientation-demo-bristles::before {
+  content: "";
+  position: absolute;
+  inset: 3px 4px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.9) 0 2px, rgba(122, 196, 255, 0.75) 2px 4px);
+  border-radius: 4px;
+}
+
+.orientation-demo-neck {
+  position: absolute;
+  right: -6px;
+  top: 8px;
+  width: 10px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffe0bf, #f6b066);
+}
+
+.orientation-demo-handle {
+  width: 62px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ea7f33, #f6b066);
+}
+
+.orientation-static-demo.transition {
+  opacity: 0.9;
+}
+
+.orientation-static-demo.complete {
+  opacity: 0.5;
+}
+
+.guide-map-shell {
+  width: 100%;
+  background: transparent;
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+}
+
+.guide-age-overlay {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  z-index: 2;
+}
+
+.mouth-map {
+  width: min(100%, 420px);
+  margin: 0 auto;
+  border-radius: 24px;
+  background: var(--age-map-gradient);
+  padding: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.tooth-svg[role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+
+.tooth-svg[role="button"]:focus-visible .tooth-outline {
+  stroke: #1492ff;
+  stroke-width: 2.4;
+  filter: drop-shadow(0 0 7px rgba(20, 146, 255, 0.7));
+}
+
+.brush-focus-editor-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(5, 22, 39, 0.62);
+  overflow: auto;
+}
+
+.brush-focus-editor {
+  width: min(100%, 350px);
+  padding: 1.05rem;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 18px;
+  background: linear-gradient(145deg, #fffdf8, #eef7fb);
+  box-shadow: 0 18px 42px rgba(4, 20, 35, 0.38);
+  color: #163142;
+}
+
+.brush-focus-editor-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.brush-focus-editor-eyebrow {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: #b65a1c;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.brush-focus-editor h3,
+.brush-focus-editor p {
+  margin: 0;
+}
+
+.brush-focus-editor h3 {
+  font-size: 1.1rem;
+}
+
+.brush-focus-editor p {
+  margin-top: 0.65rem;
+  color: #536873;
+  font-size: 0.86rem;
+}
+
+.brush-focus-context {
+  margin-top: 0.8rem;
+  padding: 0.55rem 0.65rem 0.35rem;
+  border: 1px solid rgba(22, 49, 66, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.brush-focus-context-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: #61737b;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.brush-focus-context-label strong {
+  color: #b65a1c;
+  font-size: 0.7rem;
+}
+
+.brush-focus-context svg {
+  display: block;
+  width: 100%;
+  height: 70px;
+  margin-top: 0.15rem;
+}
+
+.brush-focus-context-arch {
+  fill: none;
+  stroke: rgba(22, 49, 66, 0.2);
+  stroke-width: 1.5;
+}
+
+.brush-focus-context-tooth {
+  fill: #fffdf8;
+  stroke: #81949b;
+  stroke-width: 1.1;
+}
+
+.brush-focus-context-tooth.selected {
+  fill: #f4a261;
+  stroke: #b65a1c;
+  stroke-width: 1.5;
+}
+
+.brush-focus-context-marker {
+  fill: rgba(244, 162, 97, 0.18);
+  stroke: rgba(224, 123, 48, 0.62);
+  stroke-width: 1.4;
+}
+
+.brush-focus-editor-badge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 0.3rem 0.5rem;
+  background: rgba(244, 162, 97, 0.2);
+  color: #8b4a13;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.brush-focus-mode-options {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.85rem 0;
+}
+
+.brush-focus-mode-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid rgba(22, 49, 66, 0.16);
+  border-radius: 10px;
+  padding: 0.58rem 0.7rem;
+  background: rgba(255, 255, 255, 0.72);
+  color: #163142;
+  cursor: pointer;
+  text-align: left;
+}
+
+.brush-focus-mode-option span {
+  color: #61737b;
+  font-size: 0.75rem;
+}
+
+.brush-focus-mode-option.selected {
+  border-color: #e07b30;
+  background: rgba(244, 162, 97, 0.2);
+  box-shadow: 0 0 0 2px rgba(224, 123, 48, 0.14);
+}
+
+.brush-focus-editor-return {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.68rem 0.8rem;
+  background: #163142;
+  color: #fffdf8;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.map-hand-orientation-layer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0.98;
+  transition: top 0.25s ease, bottom 0.25s ease, opacity 0.2s ease;
+  filter: drop-shadow(0 10px 18px rgba(8, 27, 49, 0.28));
+}
+
+/* Brushing top jaw: orientation sits halfway between top of teeth and center, above "Brush now" text */
+.map-hand-orientation-layer.jaw-top {
+  top: 38%;
+}
+
+/* Brushing bottom jaw: orientation sits halfway between "Brush now" and bottom of teeth, below center text */
+.map-hand-orientation-layer.jaw-bottom {
+  top: 62%;
+}
+
+.map-hand-orientation-layer.facing-left .brush-hand-orientation-visual {
+  flex-direction: row-reverse;
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-handle {
+  width: 136px;
+  min-height: 42px;
+  padding: 0.25rem 0.45rem;
+  border-radius: 999px;
+  background: linear-gradient(95deg, #f18739, #f6b066);
+  border: 1px solid rgba(108, 53, 16, 0.36);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 220, 185, 0.5),
+    inset 0 -6px 9px rgba(162, 75, 21, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.map-hand-orientation-layer .map-hand-orientation-trigger {
+  pointer-events: auto;
+  cursor: pointer;
+  appearance: none;
+  border: 1px solid rgba(108, 53, 16, 0.36);
+}
+
+.map-hand-orientation-layer .map-hand-orientation-trigger:focus-visible {
+  outline: 2px solid rgba(6, 86, 146, 0.9);
+  outline-offset: 2px;
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-neck {
+  width: 16px;
+  height: 10px;
+  background: linear-gradient(90deg, #ffd9b9, #f2a15f);
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-hand {
+  width: 36px;
+  height: 30px;
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-head {
+  width: 40px;
+  height: 30px;
+}
+
+.map-hand-orientation-layer .brush-hand-orientation-bristles {
+  inset: 1px 1px 1px 2px;
+}
+
+.map-hand-orientation-layer .map-brush-action-glyph {
+  font-size: 20px;
+  font-weight: 900;
+  color: #fffaf2;
+  text-shadow: 0 1px 2px rgba(88, 39, 8, 0.58);
+  line-height: 1;
+}
+
+.map-hand-orientation-layer.countdown .map-brush-action-glyph {
+  font-size: 24px;
+}
+
+.map-center-ticker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: min(74%, 270px);
+  padding: 0.34rem 0.5rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(25, 77, 120, 0.2);
+  box-shadow: 0 5px 14px rgba(15, 43, 66, 0.16);
+  display: grid;
+  gap: 0.08rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.map-center-ticker.bottom-slot {
+  top: 66%;
+}
+
+.map-center-ticker strong {
+  font-size: 0.76rem;
+  color: #173f63;
+  line-height: 1.18;
+}
+
+.map-center-ticker span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #2f5b7a;
+  line-height: 1.2;
+}
+
+.map-hand-orientation-layer.transition {
+  filter: drop-shadow(0 12px 22px rgba(16, 69, 117, 0.35));
+}
+
+.map-hand-orientation-layer.transition::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  border: 2px solid rgba(106, 186, 255, 0.7);
+  background: radial-gradient(circle, rgba(95, 176, 255, 0.2) 0%, rgba(95, 176, 255, 0) 68%);
+  transform: translate(-50%, -50%);
+  animation: mapTransitionPulse 760ms ease-out infinite;
+  pointer-events: none;
+}
+
+.map-hand-orientation-layer.transition .brush-hand-orientation-visual {
+  transform-origin: center;
+  animation: brushOrientationTransitionGeneric 640ms ease-in-out infinite;
+}
+
+.map-hand-orientation-layer.transition.transition-side-swap .brush-hand-orientation-visual {
+  animation-name: brushOrientationTransitionSideSwap;
+}
+
+.map-hand-orientation-layer.transition.transition-jaw-swap .brush-hand-orientation-visual {
+  animation-name: brushOrientationTransitionJawSwap;
+}
+
+.map-hand-orientation-layer.transition .brush-hand-orientation-handle {
+  box-shadow:
+    inset 0 2px 3px rgba(255, 220, 185, 0.5),
+    inset 0 -6px 9px rgba(162, 75, 21, 0.28),
+    0 0 0 2px rgba(120, 195, 255, 0.35),
+    0 0 16px rgba(93, 175, 255, 0.48);
+}
+
+.map-hand-orientation-layer.transition .brush-hand-orientation-neck {
+  animation: brushOrientationNeckFlex 640ms ease-in-out infinite;
+}
+
+.map-hand-orientation-layer.transition .brush-hand-orientation-head {
+  animation: brushOrientationHeadPulse 420ms ease-in-out infinite;
+}
+
+.map-hand-orientation-layer.complete {
+  filter: drop-shadow(0 12px 22px rgba(20, 112, 61, 0.26));
+}
+
+.map-hand-orientation-layer.neutral-orientation {
+  opacity: 0.92;
+}
+
+.map-hand-orientation-layer.countdown .brush-hand-orientation-handle {
+  background: linear-gradient(95deg, #e86f1f, #f8cc6d);
+}
+
+@media (max-width: 480px) {
+  .map-hand-orientation-layer .brush-hand-orientation-visual {
+    gap: 0.24rem;
+  }
+
+  .map-hand-orientation-layer .brush-hand-orientation-handle {
+    width: 118px;
+    min-height: 38px;
+    padding: 0.2rem 0.42rem;
+  }
+
+  .map-hand-orientation-layer .brush-hand-orientation-hand {
+    width: 30px;
+    height: 24px;
+  }
+
+  .map-hand-orientation-layer .brush-hand-orientation-neck {
+    width: 14px;
+    height: 9px;
+  }
+
+  .map-hand-orientation-layer .brush-hand-orientation-head {
+    width: 34px;
+    height: 24px;
+  }
+
+  .map-hand-orientation-layer .map-brush-action-glyph {
+    font-size: 16px;
+  }
+
+  .map-hand-orientation-layer.countdown .map-brush-action-glyph {
+    font-size: 20px;
+  }
+
+  .map-center-ticker {
+    width: min(82%, 244px);
+    padding: 0.26rem 0.4rem;
+    border-radius: 10px;
+  }
+
+  .map-center-ticker strong {
+    font-size: 0.7rem;
+  }
+
+  .map-center-ticker span {
+    font-size: 0.62rem;
+  }
+
+  .map-hand-orientation-layer .map-brush-message-tertiary {
+    font-size: 7.6px;
+  }
+
+  .map-hand-orientation-layer.transition::after {
+    width: 82px;
+    height: 82px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-hand-orientation-layer.transition::after,
+  .map-hand-orientation-layer.transition .brush-hand-orientation-visual,
+  .map-hand-orientation-layer.transition .brush-hand-orientation-neck,
+  .map-hand-orientation-layer.transition .brush-hand-orientation-head {
+    animation: none;
+  }
+}
+
+@keyframes mapTransitionPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.78);
+    opacity: 0;
+  }
+
+  45% {
+    opacity: 0.8;
+  }
+
+  100% {
+    transform: translate(-50%, -50%) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes brushOrientationTransitionGeneric {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+
+  50% {
+    transform: translateX(0) rotate(-8deg) scale(1.05);
+  }
+}
+
+@keyframes brushOrientationTransitionSideSwap {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+
+  35% {
+    transform: translateX(-12px) rotate(-10deg) scale(1.04);
+  }
+
+  70% {
+    transform: translateX(12px) rotate(10deg) scale(1.04);
+  }
+}
+
+@keyframes brushOrientationTransitionJawSwap {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+
+  35% {
+    transform: translateY(-10px) rotate(-6deg) scale(1.04);
+  }
+
+  70% {
+    transform: translateY(10px) rotate(6deg) scale(1.04);
+  }
+}
+
+@keyframes brushOrientationNeckFlex {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+
+  50% {
+    transform: scaleX(1.2);
+  }
+}
+
+@keyframes brushOrientationHeadPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(120, 192, 255, 0));
+  }
+
+  50% {
+    transform: scale(1.12);
+    filter: drop-shadow(0 0 8px rgba(120, 192, 255, 0.62));
+  }
+}
+
+.age-ui-infant .mouth-map,
+.age-ui-toddler .mouth-map,
+.age-ui-primary .mouth-map {
+  box-shadow: 0 18px 36px var(--age-panel-glow);
+}
+
+.mouth-map svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  position: relative;
+  z-index: 2;
+}
+
+.row-celebration-cascade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+
+.row-celebration-cascade.active {
+  opacity: 1;
+  filter: saturate(1.4) brightness(1.24) contrast(1.14) drop-shadow(0 0 14px rgba(121, 188, 255, 0.52));
+}
+
+:root {
+  --overlay-z-bg: 0;
+  --overlay-z-pattern: 1;
+  --overlay-z-decor: 2;
+  --overlay-z-phase: 3;
+  --overlay-bg-1: rgba(8, 30, 56, 0.78);
+  --overlay-bg-2: rgba(110, 160, 196, 0.18);
+  --overlay-accent-1: #b8d9e5;
+  --overlay-accent-2: rgba(213, 236, 246, 0.24);
+  --overlay-accent-3: #edf7fb;
+  --overlay-accent-soft: rgba(184, 217, 229, 0.18);
+  --overlay-chip-bg: rgba(16, 49, 74, 0.78);
+  --overlay-chip-text: #edf7fb;
+  --overlay-chip-edge: rgba(213, 236, 246, 0.24);
+  --overlay-pattern-color: rgba(210, 232, 241, 0.14);
+  --overlay-glow: rgba(177, 215, 235, 0.16);
+  --overlay-shadow: 0 12px 30px rgba(0, 0, 0, 0.14);
+  --overlay-pattern-opacity: 0.08;
+  --overlay-motion-multiplier: 1;
+  --overlay-pattern-scale: 1;
+  --overlay-decor-opacity: 0.75;
+}
+
+.age-overlay,
+.age-overlay * {
+  pointer-events: none;
+  user-select: none;
+}
+
+.age-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.age-overlay__bg,
+.age-overlay__pattern,
+.age-overlay__glow,
+.age-overlay__decor-layer,
+.age-overlay__phase-accent,
+.age-overlay__celebration {
+  position: absolute;
+  inset: 0;
+}
+
+.age-overlay__bg {
+  z-index: var(--overlay-z-bg);
+  background:
+    radial-gradient(circle at 20% 15%, color-mix(in srgb, var(--overlay-accent-1) 22%, transparent), transparent 28%),
+    radial-gradient(circle at 80% 20%, color-mix(in srgb, var(--overlay-accent-soft) 70%, transparent), transparent 30%),
+    linear-gradient(180deg, var(--overlay-bg-1), var(--overlay-bg-2));
+}
+
+.age-overlay__pattern {
+  z-index: var(--overlay-z-pattern);
+  opacity: var(--overlay-pattern-opacity);
+  transform: scale(var(--overlay-pattern-scale));
+}
+
+.age-overlay__glow {
+  z-index: var(--overlay-z-pattern);
+  box-shadow: inset 0 0 80px var(--overlay-glow);
+}
+
+.age-overlay__decor-layer {
+  z-index: var(--overlay-z-decor);
+}
+
+.age-overlay__phase-accent {
+  z-index: var(--overlay-z-phase);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.age-overlay__celebration {
+  z-index: var(--overlay-z-phase);
+  opacity: 0;
+  animation: overlayCelebrate 900ms ease forwards;
+}
+
+.age-overlay__decor {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--overlay-decor-opacity);
+  filter: drop-shadow(var(--overlay-shadow));
+  border: 1px solid var(--overlay-chip-edge);
+  background: var(--overlay-chip-bg);
+  color: var(--overlay-chip-text);
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+}
+
+.age-overlay__decor-token {
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.age-overlay__decor-caption {
+  display: none;
+}
+
+.age-overlay__decor--rocket,
+.age-overlay__decor--tower,
+.age-overlay__decor--capsule,
+.age-overlay__decor--bot {
+  border-radius: 16px;
+}
+
+.age-overlay__decor--planet,
+.age-overlay__decor--egg,
+.age-overlay__decor--flower,
+.age-overlay__decor--badge,
+.age-overlay__decor--fish {
+  border-radius: 999px;
+}
+
+.age-overlay__decor--leaf {
+  border-radius: 70% 10% 70% 10%;
+}
+
+.age-overlay__decor--star {
+  clip-path: polygon(50% 0%, 62% 34%, 100% 35%, 70% 57%, 82% 100%, 50% 74%, 18% 100%, 30% 57%, 0% 35%, 38% 34%);
+  background: linear-gradient(145deg, var(--overlay-chip-bg), color-mix(in srgb, var(--overlay-accent-1) 50%, var(--overlay-chip-bg)));
+}
+
+.motion-orbit {
+  animation: overlayOrbit calc(8.8s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.motion-float {
+  animation: overlayFloat calc(7.4s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.motion-drift {
+  animation: overlayDrift calc(10s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.motion-sway {
+  animation: overlaySway calc(7.8s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.motion-bob {
+  animation: overlayBob calc(5.4s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+  animation-delay: var(--delay);
+}
+
+.theme-infant {
+  --overlay-pattern-opacity: 0.09;
+  --overlay-motion-multiplier: 0.95;
+  --overlay-decor-opacity: 0.72;
+}
+
+.theme-toddler {
+  --overlay-pattern-opacity: 0.18;
+  --overlay-motion-multiplier: 1.18;
+  --overlay-pattern-scale: 1.07;
+  --overlay-decor-opacity: 0.95;
+}
+
+.theme-primary {
+  --overlay-pattern-opacity: 0.16;
+  --overlay-motion-multiplier: 1.12;
+  --overlay-pattern-scale: 1.08;
+  --overlay-decor-opacity: 0.9;
+}
+
+.theme-mixed {
+  --overlay-pattern-opacity: 0.08;
+  --overlay-motion-multiplier: 0.85;
+  --overlay-pattern-scale: 1.01;
+  --overlay-decor-opacity: 0.66;
+}
+
+.theme-adult {
+  --overlay-pattern-opacity: 0.04;
+  --overlay-motion-multiplier: 0.65;
+  --overlay-decor-opacity: 0.42;
+}
+
+[data-overlay-theme="space-explorers"] {
+  --overlay-pattern-opacity: 0.3;
+  --overlay-pattern-scale: 1.18;
+  --overlay-motion-multiplier: 1.26;
+  --overlay-decor-opacity: 1;
+}
+
+[data-overlay-theme="underwater-adventure"] {
+  --overlay-pattern-opacity: 0.34;
+  --overlay-pattern-scale: 1.12;
+  --overlay-motion-multiplier: 1.08;
+  --overlay-decor-opacity: 0.98;
+}
+
+[data-overlay-theme="jungle-safari"] {
+  --overlay-pattern-opacity: 0.28;
+  --overlay-pattern-scale: 1.15;
+  --overlay-motion-multiplier: 1.18;
+  --overlay-decor-opacity: 0.96;
+}
+
+[data-overlay-theme="magical-kingdom"] {
+  --overlay-pattern-opacity: 0.36;
+  --overlay-pattern-scale: 1.08;
+  --overlay-motion-multiplier: 1.2;
+  --overlay-decor-opacity: 1;
+}
+
+[data-overlay-theme="fairy-garden"] {
+  --overlay-pattern-opacity: 0.33;
+  --overlay-pattern-scale: 1.11;
+  --overlay-motion-multiplier: 1.06;
+  --overlay-decor-opacity: 0.96;
+}
+
+[data-overlay-theme="superhero-city"] {
+  --overlay-pattern-opacity: 0.31;
+  --overlay-pattern-scale: 1.14;
+  --overlay-motion-multiplier: 1.32;
+  --overlay-decor-opacity: 1;
+}
+
+[data-overlay-theme="dinosaur-land"] {
+  --overlay-pattern-opacity: 0.32;
+  --overlay-pattern-scale: 1.14;
+  --overlay-motion-multiplier: 1.04;
+  --overlay-decor-opacity: 0.97;
+}
+
+[data-overlay-theme="pirate-voyage"] {
+  --overlay-pattern-opacity: 0.29;
+  --overlay-pattern-scale: 1.2;
+  --overlay-motion-multiplier: 1.16;
+  --overlay-decor-opacity: 0.96;
+}
+
+[data-overlay-theme="outer-wild-west"] {
+  --overlay-pattern-opacity: 0.27;
+  --overlay-pattern-scale: 1.09;
+  --overlay-motion-multiplier: 1.03;
+  --overlay-decor-opacity: 0.94;
+}
+
+[data-overlay-theme="enchanted-robots"] {
+  --overlay-pattern-opacity: 0.35;
+  --overlay-pattern-scale: 1.13;
+  --overlay-motion-multiplier: 1.28;
+  --overlay-decor-opacity: 0.99;
+}
+
+[data-overlay-theme="calm-clinic"] {
+  --overlay-pattern-opacity: 0.12;
+  --overlay-pattern-scale: 1;
+  --overlay-motion-multiplier: 0.72;
+  --overlay-decor-opacity: 0.58;
+}
+
+[data-overlay-theme="space-explorers"] .age-overlay__decor-token,
+[data-overlay-theme="underwater-adventure"] .age-overlay__decor-token,
+[data-overlay-theme="jungle-safari"] .age-overlay__decor-token,
+[data-overlay-theme="magical-kingdom"] .age-overlay__decor-token,
+[data-overlay-theme="fairy-garden"] .age-overlay__decor-token,
+[data-overlay-theme="superhero-city"] .age-overlay__decor-token,
+[data-overlay-theme="dinosaur-land"] .age-overlay__decor-token,
+[data-overlay-theme="pirate-voyage"] .age-overlay__decor-token,
+[data-overlay-theme="outer-wild-west"] .age-overlay__decor-token,
+[data-overlay-theme="enchanted-robots"] .age-overlay__decor-token,
+[data-overlay-theme="calm-clinic"] .age-overlay__decor-token {
+  padding: 0.16rem 0.34rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+[data-overlay-theme="space-explorers"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #f7d46a, #ffe9b0);
+  color: #173266;
+}
+
+[data-overlay-theme="underwater-adventure"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #7ee9ff, #d8fbff);
+  color: #0b4e6a;
+}
+
+[data-overlay-theme="jungle-safari"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #bce67f, #ecffd0);
+  color: #2c5b1f;
+}
+
+[data-overlay-theme="magical-kingdom"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffd89a, #ffeed0);
+  color: #59337c;
+}
+
+[data-overlay-theme="fairy-garden"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffc6df, #ffe8f3);
+  color: #6c3b57;
+}
+
+[data-overlay-theme="superhero-city"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffd76b, #fff1c3);
+  color: #2e3f8e;
+}
+
+[data-overlay-theme="dinosaur-land"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffd57c, #fff0cc);
+  color: #694b1f;
+}
+
+[data-overlay-theme="pirate-voyage"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffc86a, #ffefca);
+  color: #24557a;
+}
+
+[data-overlay-theme="outer-wild-west"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #ffd287, #fff1d2);
+  color: #764621;
+}
+
+[data-overlay-theme="enchanted-robots"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #9af3d5, #dffff1);
+  color: #24606a;
+}
+
+[data-overlay-theme="calm-clinic"] .age-overlay__decor-token {
+  background: linear-gradient(135deg, #b8d9e5, #e8f4f9);
+  color: #30566b;
+}
+
+[data-overlay-theme="space-explorers"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 233, 154, 0.42), transparent 20%),
+    radial-gradient(circle at 78% 28%, rgba(153, 219, 255, 0.35), transparent 24%),
+    linear-gradient(180deg, rgba(5, 16, 60, 0.9), rgba(12, 55, 120, 0.64));
+}
+
+[data-overlay-theme="underwater-adventure"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 22% 14%, rgba(123, 240, 255, 0.36), transparent 24%),
+    radial-gradient(circle at 76% 76%, rgba(156, 246, 255, 0.32), transparent 22%),
+    linear-gradient(180deg, rgba(3, 73, 110, 0.88), rgba(10, 131, 165, 0.58));
+}
+
+[data-overlay-theme="jungle-safari"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 20% 16%, rgba(202, 246, 131, 0.34), transparent 22%),
+    radial-gradient(circle at 82% 72%, rgba(255, 212, 114, 0.24), transparent 26%),
+    linear-gradient(180deg, rgba(24, 90, 34, 0.86), rgba(90, 145, 42, 0.56));
+}
+
+[data-overlay-theme="magical-kingdom"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 24% 16%, rgba(255, 214, 154, 0.38), transparent 22%),
+    radial-gradient(circle at 78% 24%, rgba(240, 183, 255, 0.34), transparent 24%),
+    linear-gradient(180deg, rgba(72, 39, 118, 0.9), rgba(139, 80, 185, 0.56));
+}
+
+[data-overlay-theme="fairy-garden"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 24% 18%, rgba(255, 205, 226, 0.38), transparent 22%),
+    radial-gradient(circle at 76% 76%, rgba(255, 230, 170, 0.28), transparent 24%),
+    linear-gradient(180deg, rgba(61, 106, 69, 0.86), rgba(130, 184, 121, 0.52));
+}
+
+[data-overlay-theme="superhero-city"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 23% 16%, rgba(255, 221, 116, 0.4), transparent 18%),
+    radial-gradient(circle at 78% 26%, rgba(255, 124, 147, 0.36), transparent 24%),
+    linear-gradient(180deg, rgba(16, 44, 103, 0.9), rgba(74, 91, 179, 0.56));
+}
+
+[data-overlay-theme="dinosaur-land"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 22% 20%, rgba(212, 244, 126, 0.34), transparent 22%),
+    radial-gradient(circle at 82% 70%, rgba(255, 216, 125, 0.3), transparent 24%),
+    linear-gradient(180deg, rgba(92, 68, 20, 0.88), rgba(146, 116, 49, 0.56));
+}
+
+[data-overlay-theme="pirate-voyage"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 24% 14%, rgba(122, 223, 255, 0.35), transparent 22%),
+    radial-gradient(circle at 78% 72%, rgba(255, 202, 118, 0.32), transparent 24%),
+    linear-gradient(180deg, rgba(15, 72, 114, 0.88), rgba(32, 121, 166, 0.56));
+}
+
+[data-overlay-theme="outer-wild-west"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 24% 16%, rgba(255, 215, 140, 0.37), transparent 22%),
+    radial-gradient(circle at 79% 74%, rgba(255, 188, 124, 0.3), transparent 24%),
+    linear-gradient(180deg, rgba(103, 57, 23, 0.88), rgba(159, 96, 47, 0.54));
+}
+
+[data-overlay-theme="enchanted-robots"] .age-overlay__bg {
+  background:
+    radial-gradient(circle at 23% 16%, rgba(168, 245, 226, 0.36), transparent 20%),
+    radial-gradient(circle at 80% 24%, rgba(167, 234, 255, 0.32), transparent 22%),
+    linear-gradient(180deg, rgba(19, 66, 84, 0.9), rgba(42, 122, 146, 0.56));
+}
+
+[data-overlay-pattern="orbits"] .age-overlay__pattern {
+  background:
+    radial-gradient(circle at 20px 20px, var(--overlay-pattern-color) 0 4px, transparent 5px),
+    radial-gradient(circle at 56px 56px, var(--overlay-pattern-color) 0 3px, transparent 4px),
+    radial-gradient(circle at center, transparent 0 22px, var(--overlay-pattern-color) 23px 24px, transparent 25px);
+  background-size: 84px 84px;
+}
+
+[data-overlay-pattern="waves"] .age-overlay__pattern {
+  background:
+    radial-gradient(circle at 18px 18px, transparent 0 12px, var(--overlay-pattern-color) 13px 14px, transparent 15px),
+    radial-gradient(circle at 54px 34px, transparent 0 10px, var(--overlay-pattern-color) 11px 12px, transparent 13px);
+  background-size: 72px 48px;
+}
+
+[data-overlay-pattern="leaves"] .age-overlay__pattern {
+  background:
+    radial-gradient(ellipse at 18px 24px, var(--overlay-pattern-color) 0 8px, transparent 9px),
+    radial-gradient(ellipse at 52px 42px, var(--overlay-pattern-color) 0 8px, transparent 9px);
+  background-size: 68px 68px;
+}
+
+[data-overlay-pattern="crowns"] .age-overlay__pattern {
+  background:
+    conic-gradient(from 180deg at 18px 28px, transparent 0 15%, var(--overlay-pattern-color) 15% 24%, transparent 24% 38%, var(--overlay-pattern-color) 38% 47%, transparent 47% 61%, var(--overlay-pattern-color) 61% 70%, transparent 70% 100%);
+  background-size: 68px 52px;
+}
+
+[data-overlay-pattern="petals"] .age-overlay__pattern {
+  background:
+    radial-gradient(circle at 18px 18px, var(--overlay-pattern-color) 0 6px, transparent 7px),
+    radial-gradient(circle at 34px 18px, var(--overlay-pattern-color) 0 6px, transparent 7px),
+    radial-gradient(circle at 26px 32px, var(--overlay-pattern-color) 0 6px, transparent 7px);
+  background-size: 64px 64px;
+}
+
+[data-overlay-pattern="skyline"] .age-overlay__pattern {
+  background:
+    linear-gradient(180deg, transparent 0 65%, var(--overlay-pattern-color) 66% 100%),
+    linear-gradient(90deg, transparent 0 10%, var(--overlay-pattern-color) 10% 16%, transparent 16% 24%, var(--overlay-pattern-color) 24% 34%, transparent 34% 48%, var(--overlay-pattern-color) 48% 54%, transparent 54% 62%, var(--overlay-pattern-color) 62% 74%, transparent 74% 100%);
+  background-size: 100% 100%, 100px 56px;
+  background-position: center, bottom;
+}
+
+[data-overlay-pattern="tracks"] .age-overlay__pattern {
+  background:
+    radial-gradient(circle at 18px 18px, var(--overlay-pattern-color) 0 5px, transparent 6px),
+    radial-gradient(circle at 38px 30px, var(--overlay-pattern-color) 0 5px, transparent 6px),
+    radial-gradient(circle at 58px 18px, var(--overlay-pattern-color) 0 5px, transparent 6px);
+  background-size: 76px 44px;
+}
+
+[data-overlay-pattern="map-lines"] .age-overlay__pattern {
+  background:
+    linear-gradient(135deg, transparent 0 48%, var(--overlay-pattern-color) 49% 51%, transparent 52%),
+    linear-gradient(45deg, transparent 0 48%, var(--overlay-pattern-color) 49% 51%, transparent 52%),
+    radial-gradient(circle at 20px 20px, var(--overlay-pattern-color) 0 3px, transparent 4px);
+  background-size: 88px 88px;
+}
+
+[data-overlay-pattern="canyons"] .age-overlay__pattern {
+  background:
+    radial-gradient(ellipse at 18px 26px, transparent 0 10px, var(--overlay-pattern-color) 11px 12px, transparent 13px),
+    radial-gradient(ellipse at 58px 40px, transparent 0 12px, var(--overlay-pattern-color) 13px 14px, transparent 15px);
+  background-size: 92px 58px;
+}
+
+[data-overlay-pattern="circuits"] .age-overlay__pattern {
+  background:
+    linear-gradient(90deg, transparent 0 40%, var(--overlay-pattern-color) 40% 44%, transparent 44% 100%),
+    linear-gradient(180deg, transparent 0 40%, var(--overlay-pattern-color) 40% 44%, transparent 44% 100%),
+    radial-gradient(circle at 20px 20px, var(--overlay-pattern-color) 0 4px, transparent 5px);
+  background-size: 72px 72px;
+}
+
+[data-overlay-pattern="calm-grid"] .age-overlay__pattern {
+  background:
+    linear-gradient(90deg, transparent 0 49%, var(--overlay-pattern-color) 50% 51%, transparent 52%),
+    linear-gradient(180deg, transparent 0 49%, var(--overlay-pattern-color) 50% 51%, transparent 52%);
+  background-size: 88px 88px;
+}
+
+.phase-start .age-overlay__phase-accent {
+  opacity: 0.34;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--overlay-accent-1) 30%, transparent), transparent 45%);
+  animation: overlayPulseOnce 700ms ease-out 1;
+}
+
+.phase-mid .age-overlay__phase-accent {
+  opacity: 0.2;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--overlay-accent-2) 18%, transparent), transparent);
+  animation: overlaySweep calc(5s * var(--overlay-motion-multiplier)) linear infinite;
+}
+
+.phase-nearComplete .age-overlay__phase-accent {
+  opacity: 0.3;
+  background: radial-gradient(circle at 50% 80%, color-mix(in srgb, var(--overlay-accent-3) 30%, transparent), transparent 42%);
+  animation: overlayBreathe calc(2.8s * var(--overlay-motion-multiplier)) ease-in-out infinite;
+}
+
+.phase-complete .age-overlay__phase-accent {
+  opacity: 0.42;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--overlay-accent-3) 36%, transparent), transparent 48%);
+}
+
+.phase-complete .age-overlay__celebration {
+  opacity: 1;
+}
+
+[data-overlay-celebration="stardust"] .age-overlay__celebration {
+  background:
+    radial-gradient(circle at 20% 30%, color-mix(in srgb, var(--overlay-accent-1) 78%, transparent), transparent 10%),
+    radial-gradient(circle at 72% 24%, color-mix(in srgb, var(--overlay-accent-2) 80%, transparent), transparent 12%),
+    radial-gradient(circle at 52% 72%, color-mix(in srgb, var(--overlay-accent-3) 64%, transparent), transparent 14%);
+}
+
+[data-overlay-celebration="bubbles"] .age-overlay__celebration {
+  background:
+    radial-gradient(circle at 18% 28%, color-mix(in srgb, var(--overlay-accent-3) 50%, transparent), transparent 12%),
+    radial-gradient(circle at 76% 30%, color-mix(in srgb, var(--overlay-accent-1) 55%, transparent), transparent 11%),
+    radial-gradient(circle at 55% 70%, color-mix(in srgb, var(--overlay-accent-2) 44%, transparent), transparent 16%);
+}
+
+[data-overlay-celebration="confetti"] .age-overlay__celebration,
+[data-overlay-celebration="bursts"] .age-overlay__celebration,
+[data-overlay-celebration="sparkles"] .age-overlay__celebration,
+[data-overlay-celebration="dust"] .age-overlay__celebration,
+[data-overlay-celebration="pixels"] .age-overlay__celebration,
+[data-overlay-celebration="soft-glow"] .age-overlay__celebration {
+  background:
+    radial-gradient(circle at 22% 26%, color-mix(in srgb, var(--overlay-accent-1) 58%, transparent), transparent 11%),
+    radial-gradient(circle at 78% 28%, color-mix(in srgb, var(--overlay-accent-2) 48%, transparent), transparent 12%),
+    radial-gradient(circle at 50% 74%, color-mix(in srgb, var(--overlay-accent-soft) 90%, transparent), transparent 15%);
+}
+
+@keyframes overlayOrbit {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(4px, -5px, 0) rotate(10deg); }
+}
+
+@keyframes overlayFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, -8px, 0) scale(1.03); }
+}
+
+@keyframes overlayDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  35% { transform: translate3d(-5px, 3px, 0) rotate(-4deg); }
+  70% { transform: translate3d(5px, -4px, 0) rotate(3deg); }
+}
+
+@keyframes overlaySway {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-7deg); }
+  50% { transform: translate3d(0, -5px, 0) rotate(7deg); }
+}
+
+@keyframes overlayBob {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  35% { transform: translate3d(0, -4px, 0) scale(1.04); }
+  65% { transform: translate3d(0, 2px, 0) scale(0.98); }
+}
+
+@keyframes overlayBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+
+@keyframes overlaySweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes overlayPulseOnce {
+  0% { transform: scale(0.94); opacity: 0; }
+  40% { transform: scale(1); opacity: 0.45; }
+  100% { transform: scale(1.05); opacity: 0; }
+}
+
+@keyframes overlayCelebrate {
+  0% { opacity: 0; transform: scale(0.96); }
+  35% { opacity: 1; }
+  100% { opacity: 0.95; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .age-overlay,
+  .age-overlay * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .age-overlay__decor {
+    transform: none !important;
+  }
+
+  .age-overlay__phase-accent {
+    opacity: 0.14 !important;
+  }
+}
+
+.is-reduced-motion .age-overlay__decor,
+.is-reduced-motion .age-overlay__phase-accent,
+.is-reduced-motion .age-overlay__celebration,
+.is-low-power .age-overlay__decor,
+.is-low-power .age-overlay__phase-accent,
+.is-low-power .age-overlay__celebration {
+  animation: none !important;
+  transition: none !important;
+}
+
+.is-low-power .age-overlay__pattern {
+  opacity: calc(var(--overlay-pattern-opacity) * 0.65);
+}
+
+.is-low-power .age-overlay__decor-layer .age-overlay__decor:nth-child(n+4) {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .age-overlay__decor {
+    opacity: calc(var(--overlay-decor-opacity) * 0.9);
+  }
+
+  [data-overlay-pattern] .age-overlay__pattern {
+    background-size: 56px 56px;
+  }
+}
+
+.map-legend {
+  margin-top: 0.65rem;
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  font-size: 0.82rem;
+  color: #4f5e62;
+}
+
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.legend-dot.front {
+  background: #ea7f33;
+}
+
+.legend-dot.back {
+  background: #39b5ff;
+}
+
+.mouth-outline {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 0;
+}
+
+.tooth-svg .tooth-face {
+  transition: fill 220ms ease, opacity 220ms ease;
+}
+
+.tooth-svg .front-face {
+  fill: #f8edd0;
+}
+
+.tooth-svg .back-face {
+  fill: #f5e6bd;
+}
+
+/* At the start of Extend, only the selected Extra Care surfaces return to a
+   gray unbrushed state; they light up again as the focused pass completes. */
+.tooth-svg.focus-tooth .tooth-face.extend-pending:not(.active-surface) {
+  fill: #aeb5bd;
+  opacity: 0.92;
+  filter: none;
+}
+
+.tooth-svg .tooth-face.clean {
+  fill: #eafff7;
+  opacity: 1;
+  filter: drop-shadow(0 0 3px rgba(115, 214, 181, 0.28));
+}
+
+/* Completed Extra Care surfaces keep their orange focus identity, but brighten to show they were brushed. */
+.tooth-svg.focus-mode-front .front-face.clean,
+.tooth-svg.focus-mode-back .back-face.clean,
+.tooth-svg.focus-mode-both .tooth-face.clean {
+  fill: #fff8ed;
+  opacity: 0.9;
+  filter: brightness(1.12) drop-shadow(0 0 4px rgba(244, 162, 97, 0.42));
+}
+
+.tooth-celebration-ripple {
+  opacity: 0;
+  mix-blend-mode: screen;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rowCompletionRipple 1800ms ease-out 1;
+  animation-delay: var(--row-ripple-delay, 0ms);
+  filter: drop-shadow(0 0 8px rgba(145, 208, 255, 0.55));
+}
+
+.tooth-celebration-ripple.front-ripple {
+  fill: rgba(109, 181, 255, 0.62);
+  stroke: rgba(224, 243, 255, 0.84);
+  stroke-width: 1.1;
+}
+
+.tooth-celebration-ripple.back-ripple {
+  fill: rgba(86, 162, 247, 0.54);
+  stroke: rgba(203, 234, 255, 0.76);
+  stroke-width: 1;
+}
+
+@keyframes rowCompletionRipple {
+  0% {
+    opacity: 0;
+  }
+
+  18% {
+    opacity: 0.98;
+  }
+
+  52% {
+    opacity: 0.84;
+  }
+
+  78% {
+    opacity: 0.44;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+.mouth-map.completion-finished .tooth-svg .tooth-face {
+  fill: #fffdf8;
+}
+
+.mouth-map.completion-flash .tooth-svg .tooth-face {
+  animation: completionBlueTripleFlash 2400ms ease-in-out 1;
+  filter: drop-shadow(0 0 10px rgba(55, 155, 255, 0.72));
+}
+
+@keyframes completionBlueTripleFlash {
+  0% {
+    fill: #fffdf8;
+  }
+
+  14% {
+    fill: #1492ff;
+  }
+
+  28% {
+    fill: #fffdf8;
+  }
+
+  46% {
+    fill: #1492ff;
+  }
+
+  60% {
+    fill: #fffdf8;
+  }
+
+  78% {
+    fill: #1492ff;
+  }
+
+  90% {
+    fill: #5db7ff;
+  }
+
+  100% {
+    fill: #fffdf8;
+  }
+}
+
+.tooth-svg .tooth-face.active-surface {
+  fill: #2f80ff;
+}
+
+.tooth-svg .tooth-focus-overlay {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.tooth-svg.active-tooth .tooth-focus-overlay.active-focus-overlay {
+  opacity: 0.82;
+}
+
+.tooth-svg.focus-tooth .tooth-face:not(.active-surface):not(.clean) {
+  opacity: 0.42;
+}
+
+.tooth-svg.focus-tooth .tooth-face.active-surface {
+  opacity: 1;
+}
+
+.tooth-svg.focus-tooth .tooth-outline {
+  stroke: #c96f2a;
+  stroke-width: 1.45;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg:not(.focus-tooth) .tooth-face:not(.clean) {
+  opacity: 0.3;
+  filter: saturate(0.72);
+}
+
+/* Brushed standard surfaces stay visibly clean even while Extra Care contrast mode is active. */
+.mouth-map.hygienist-focus-mode .tooth-svg:not(.focus-tooth) .tooth-face.clean {
+  fill: #dffcf1;
+  opacity: 1;
+  filter: saturate(1) drop-shadow(0 0 4px rgba(93, 201, 164, 0.42));
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg:not(.focus-tooth) .tooth-body-base,
+.mouth-map.hygienist-focus-mode .tooth-svg:not(.focus-tooth) .tooth-groove {
+  opacity: 0.56;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg.focus-tooth .tooth-focus-overlay {
+  opacity: 0.86;
+  animation: focusToothGlow 1250ms ease-in-out infinite;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg.focus-mode-front .tooth-focus-overlay-front,
+.mouth-map.hygienist-focus-mode .tooth-svg.focus-mode-back .tooth-focus-overlay-back {
+  opacity: 0.92;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg.focus-mode-both .tooth-focus-overlay-both {
+  opacity: 0.9;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg.active-tooth.focus-tooth .tooth-focus-overlay.active-focus-overlay {
+  opacity: 0.94;
+}
+
+.mouth-map.hygienist-focus-mode .tooth-svg.focus-tooth .tooth-outline {
+  stroke: #e07b30;
+  stroke-width: 1.9;
+  filter: drop-shadow(0 0 7px rgba(244, 162, 97, 0.66));
+}
+
+.hygienist-contrast-hint {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 0.3rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 162, 97, 0.52);
+  background: rgba(16, 27, 48, 0.76);
+  color: #ffd3ab;
+  font-size: 0.71rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.hygienist-contrast-hint.hint-top {
+  top: 8px;
+}
+
+.hygienist-contrast-hint.hint-bottom {
+  bottom: 8px;
+}
+
+.hygienist-contrast-hint-mobile {
+  display: block;
+  margin: 0.35rem auto 0;
+  width: fit-content;
+  max-width: min(100%, 320px);
+  padding: 0.32rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 162, 97, 0.52);
+  background: rgba(16, 27, 48, 0.76);
+  color: #ffd3ab;
+  font-size: 0.69rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+@keyframes focusToothGlow {
+  0% {
+    opacity: 0.8;
+  }
+
+  50% {
+    opacity: 0.94;
+  }
+
+  100% {
+    opacity: 0.8;
+  }
+}
+
+.mouth-map .tooth-svg .tooth-face.countdown-highlight {
+  fill: #2f80ff;
+  opacity: 1;
+  filter: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mouth-map .tooth-svg .tooth-face.countdown-jaw-flash {
+    animation: countdownJawFlash 850ms ease-in-out;
+  }
+}
+
+@keyframes countdownJawFlash {
+  0%, 48%, 100% { opacity: 1; }
+  24%, 74% { opacity: 0.2; }
+}
+
+.start-preview-countdown {
+  fill: #eaf5ff;
+  font-weight: 800;
+  paint-order: stroke fill;
+  stroke: #08213f;
+  stroke-width: 2px;
+  pointer-events: none;
+}
+
+.start-preview-number {
+  font-size: 64px;
+}
+
+.start-preview-label {
+  font-size: 16px;
+}
+
+.start-preview-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.countdown-start-guide {
+  stroke: rgba(67, 151, 255, 0.82);
+  stroke-width: 2.2;
+  stroke-dasharray: 3 5;
+  animation: countdownStartGuideFlow 520ms linear infinite;
+}
+
+.countdown-start-core {
+  fill: #2f80ff;
+  filter: drop-shadow(0 0 7px rgba(53, 151, 255, 0.85));
+}
+
+.countdown-start-ring {
+  fill: rgba(47, 128, 255, 0.16);
+  stroke: rgba(120, 193, 255, 0.98);
+  stroke-width: 1.7;
+  animation: countdownStartRingPulse 780ms ease-out infinite;
+}
+
+.countdown-start-label {
+  font-size: 12.8px;
+  font-weight: 900;
+  fill: #eaf5ff;
+  paint-order: stroke fill;
+  stroke: rgba(8, 33, 63, 0.72);
+  stroke-width: 1.35px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.countdown-start-label-sub {
+  font-size: 9.2px;
+  opacity: 0.95;
+}
+
+@media (min-width: 760px) {
+  .countdown-start-guide {
+    stroke-width: 2.6;
+  }
+
+  .countdown-start-core {
+    transform: scale(1.08);
+    transform-origin: center;
+  }
+
+  .countdown-start-ring {
+    transform: scale(1.08);
+    transform-origin: center;
+  }
+
+  .countdown-start-label {
+    font-size: 13.8px;
+    stroke-width: 1.45px;
+  }
+
+  .countdown-start-label-sub {
+    font-size: 10px;
+  }
+
+}
+
+.tooth-svg.active-tooth .tooth-face.active-surface {
+  animation: activeToothSurfacePulse var(--active-tooth-pulse-duration, 760ms) ease-in-out infinite;
+}
+
+.tooth-svg.active-tooth .tooth-outline {
+  stroke: #174dbb;
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 7px rgba(47, 128, 255, 0.62));
+}
+
+.tooth-svg.active-tooth .tooth-body-base {
+  filter: drop-shadow(0 0 7px rgba(147, 193, 255, 0.72));
+}
+
+@keyframes activeToothSurfacePulse {
+  0% {
+    fill: #2f80ff;
+  }
+
+  50% {
+    fill: #7fb4ff;
+  }
+
+  100% {
+    fill: #2f80ff;
+  }
+}
+
+@keyframes countdownStartRingPulse {
+  0% {
+    opacity: 0.96;
+    transform: scale(0.88);
+    transform-origin: center;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.24);
+    transform-origin: center;
+  }
+}
+
+@keyframes countdownStartGuideFlow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -16;
+  }
+}
+
+.map-electric-cue {
+  font-size: 11px;
+  font-weight: 900;
+  fill: #fff6d8;
+  paint-order: stroke fill;
+  stroke: rgba(4, 19, 41, 0.72);
+  stroke-width: 1.1px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.extra-care-badge {
+  transform-origin: center;
+  animation: extraCarePulse 1200ms ease-in-out infinite;
+}
+
+.extra-care-badge rect {
+  fill: rgba(244, 162, 97, 0.92);
+  stroke: rgba(124, 66, 18, 0.38);
+  stroke-width: 1;
+}
+
+.extra-care-badge text {
+  fill: #ffffff;
+  font-size: 8.8px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+@keyframes extraCarePulse {
+  0% {
+    opacity: 0.82;
+    transform: scale(0.97);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+
+  100% {
+    opacity: 0.82;
+    transform: scale(0.97);
+  }
+}
+
+.map-electric-cue.pulse-once {
+  animation: mapCuePulse 560ms ease-out 1;
+  transform-origin: center;
+}
+
+@keyframes mapCuePulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.map-coaching {
+  font-size: 10.6px;
+  font-weight: 800;
+  fill: #fef9ee;
+  paint-order: stroke fill;
+  stroke: rgba(2, 16, 36, 0.62);
+  stroke-width: 1px;
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 480px) {
+  .map-electric-cue {
+    font-size: 12.2px;
+    stroke-width: 1.2px;
+  }
+
+  .map-coaching {
+    font-size: 11.6px;
+    stroke-width: 1.1px;
+  }
+}
+
+.tooth-svg .tooth-outline {
+  fill: none;
+  stroke: #3f3830;
+  stroke-width: 1.2;
+}
+
+.tooth-svg .tooth-groove {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-score {
+  font-size: 34px;
+  fill: #ffffff;
+  font-weight: 800;
+  paint-order: stroke fill;
+  stroke: rgba(3, 13, 30, 0.38);
+  stroke-width: 1.6px;
+}
+
+.map-score.word {
+  font-size: 16px;
+  letter-spacing: 0.03em;
+}
+
+.map-score.word.orientation-emphasis {
+  font-size: 18px;
+  font-weight: 900;
+  fill: #fff7d6;
+  stroke: rgba(10, 30, 55, 0.48);
+  stroke-width: 1.8px;
+}
+
+.map-score.complete-message {
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  stroke: rgba(3, 13, 30, 0.3);
+  stroke-width: 1px;
+}
+
+.map-score.countdown {
+  filter: drop-shadow(0 0 14px rgba(255, 234, 163, 0.3));
+  letter-spacing: 0.03em;
+}
+
+.map-score-whole {
+  font-size: 34px;
+}
+
+.map-score-fraction {
+  font-size: 23px;
+  font-weight: 900;
+}
+
+.map-score-label {
+  font-size: 10px;
+  fill: #d7e6ff;
+  letter-spacing: 0.08em;
+  text-transform: none;
+}
+
+.map-score-label.beat-pulse {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: mapLabelPulse 760ms ease-in-out infinite;
+}
+
+@keyframes mapLabelPulse {
+  0% {
+    opacity: 0.86;
+  }
+
+  50% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.86;
+  }
+}
+
+.map-score-label.countdown {
+  font-weight: 800;
+}
+
+.guide-callout {
+  margin-top: 0.85rem;
+  padding: 0.7rem 0.8rem;
+  border-radius: 12px;
+  background: #f6efe3;
+  border: 1px solid rgba(16, 33, 37, 0.12);
+  font-weight: 700;
+}
+
+.guide-callout.complete {
+  background: linear-gradient(135deg, #fff8e8, #ebf8ef);
+  border-color: rgba(36, 116, 70, 0.24);
+}
+
+.guide-technique-tip {
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(184, 219, 229, 0.35), rgba(183, 224, 197, 0.28));
+  border: 1px solid rgba(59, 121, 109, 0.22);
+  font-size: 0.82rem;
+  color: #244f44;
+  line-height: 1.45;
+  animation: tip-fade-in 600ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooth-svg.active-tooth .tooth-face.active-surface,
+  .map-score-label.beat-pulse,
+  .mouth-map.completion-flash .tooth-svg .tooth-face,
+  .tooth-celebration-ripple,
+  .extra-care-badge,
+  .mouth-map.hygienist-focus-mode .tooth-svg.focus-tooth .tooth-focus-overlay {
+    animation: none;
+  }
+
+  .row-celebration-cascade {
+    display: none;
+  }
+}
+
+.guide-debug-timing {
+  margin-top: 0.45rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(31, 63, 87, 0.86);
+}
+
+@keyframes tip-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.brush-hand-orientation {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(16, 33, 37, 0.04);
+  border: 1px solid rgba(16, 33, 37, 0.12);
+  display: grid;
+  gap: 0.45rem;
+  justify-items: center;
+}
+
+.brush-hand-orientation-title {
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #4b657d;
+}
+
+.brush-hand-orientation-visual {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+}
+
+.brush-hand-orientation.facing-left .brush-hand-orientation-visual {
+  flex-direction: row-reverse;
+}
+
+.brush-hand-orientation-hand {
+  position: relative;
+  width: 26px;
+  height: 22px;
+  border-radius: 11px 11px 10px 10px;
+  background: linear-gradient(180deg, #ffd8ba, #f0a36f);
+  box-shadow: inset 0 -3px 5px rgba(159, 96, 52, 0.2);
+}
+
+.brush-hand-orientation-hand::before,
+.brush-hand-orientation-hand::after {
+  content: "";
+  position: absolute;
+  background: linear-gradient(180deg, #ffd8ba, #f0a36f);
+  box-shadow: inset 0 -2px 4px rgba(159, 96, 52, 0.18);
+}
+
+.brush-hand-orientation-hand::before {
+  left: 3px;
+  top: -4px;
+  width: 16px;
+  height: 8px;
+  border-radius: 6px 6px 3px 3px;
+  box-shadow:
+    0 0 0 0 rgba(0, 0, 0, 0),
+    5px 0 0 0 #f7ba8f,
+    10px 0 0 0 #f5b180;
+}
+
+.brush-hand-orientation-hand::after {
+  width: 10px;
+  height: 12px;
+  right: -4px;
+  top: 6px;
+  border-radius: 8px 8px 8px 4px;
+  transform: rotate(-28deg);
+}
+
+.brush-hand-orientation.facing-left .brush-hand-orientation-hand::after {
+  right: auto;
+  left: -4px;
+  transform: rotate(28deg);
+}
+
+.brush-hand-orientation-handle {
+  width: 62px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ea7f33, #f6b066);
+}
+
+.brush-hand-orientation-neck {
+  width: 10px;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffd1aa, #f4a86a);
+}
+
+.brush-hand-orientation-head {
+  position: relative;
+  width: 26px;
+  height: 20px;
+  display: block;
+}
+
+.brush-hand-orientation-bristles {
+  position: absolute;
+  inset: 1px 0 1px 2px;
+  border-radius: 8px 10px 10px 8px;
+  background: linear-gradient(180deg, #f5fcff, #8fd1ff);
+  border: 1px solid rgba(36, 96, 156, 0.24);
+  box-shadow: inset 0 -4px 0 rgba(36, 96, 156, 0.15);
+}
+
+.brush-hand-orientation-bristles::before {
+  content: "";
+  position: absolute;
+  inset: 3px 4px;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.9) 0 2px, rgba(122, 196, 255, 0.75) 2px 4px);
+  border-radius: 4px;
+}
+
+.brush-hand-orientation-copy {
+  display: none;
+}
+
+.brush-success-banner {
+  margin-top: 0.7rem;
+}
+
+.orientation-callout {
+  margin-top: 0.55rem;
+}
+
+@media (max-width: 520px) {
+  .language-simulator-control {
+    max-width: none;
+  }
+
+  .hand-orientation-board {
+    min-height: 144px;
+    max-width: 260px;
+  }
+
+  .orientation-static-demo {
+    width: 106px;
+    height: 30px;
+  }
+
+  .orientation-demo-head {
+    width: 20px;
+    height: 18px;
+  }
+
+  .orientation-demo-handle {
+    width: 54px;
+    height: 8px;
+  }
+
+  .orientation-demo-hand {
+    width: 15px;
+    height: 15px;
+  }
+
+  .brush-hand-orientation-handle {
+    width: 54px;
+    height: 8px;
+  }
+
+  .brush-hand-orientation-neck {
+    width: 8px;
+    height: 5px;
+  }
+
+  .brush-hand-orientation-head {
+    width: 20px;
+    height: 18px;
+  }
+
+  .brush-hand-orientation-hand {
+    width: 20px;
+    height: 17px;
+  }
+
+  .brush-hand-orientation-hand::before {
+    left: 2px;
+    top: -3px;
+    width: 12px;
+    height: 6px;
+    box-shadow:
+      0 0 0 0 rgba(0, 0, 0, 0),
+      3px 0 0 0 #f7ba8f,
+      6px 0 0 0 #f5b180;
+  }
+
+  .brush-hand-orientation-hand::after {
+    width: 7px;
+    height: 9px;
+    top: 5px;
+  }
+}
+
+@media (max-width: 980px) {
+  .translation-workshop-header,
+  .translation-workshop-grid,
+  .translation-workshop-status-row,
+  .translation-editor-controls,
+  .translation-search-row {
+    grid-template-columns: 1fr;
+  }
+
+  .translation-tri-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .translation-column.preview-column {
+    position: static;
+  }
+
+  .translation-admin-bar.compact {
+    grid-template-columns: 1fr;
+  }
+
+  .translation-selection-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .translation-selection-nav,
+  .translation-admin-left,
+  .translation-admin-center,
+  .translation-admin-right {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .translation-selection-nav.compact-nav {
+    white-space: normal;
+  }
+
+  .translation-editor-panel.full-height,
+  .workshop-phone-shell.expanded,
+  .workshop-phone-card,
+  .translation-jump-list {
+    min-height: 0;
+    max-height: none;
+  }
+
+  .translation-preview-stage {
+    position: static;
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .age-theme-panel {
+    padding-right: 0.9rem;
+  }
+
+  .age-theme-orbit.orbit-2,
+  .age-theme-orbit.orbit-3 {
+    opacity: 0.68;
+  }
+
+  .guide-age-overlay {
+    position: static;
+    margin: 0 auto 0.75rem;
+  }
+
+  .guide-map-shell {
+    display: grid;
+    gap: 0.65rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .age-theme-panel-meta,
+  .age-theme-panel-chip-row {
+    gap: 0.35rem;
+  }
+
+  .age-theme-panel-meta span,
+  .age-theme-panel-chip {
+    font-size: 0.69rem;
+  }
+
+  .age-theme-orbit {
+    display: none;
+  }
+}
+
+.success-banner {
+  margin-top: 1rem;
+  border-radius: 16px;
+  border: 1px solid rgba(16, 33, 37, 0.14);
+  background: linear-gradient(130deg, rgba(183, 224, 197, 0.5), rgba(255, 249, 239, 0.9));
+  padding: 0.95rem 1rem;
+  font-weight: 700;
+}
+
+.success-banner p {
+  margin: 0;
+}
+
+.success-banner small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: #2f5f45;
+}
+
+.sparkle-stars {
+  display: inline-block;
+  margin-bottom: 0.35rem;
+  color: #b68524;
+  letter-spacing: 0.2rem;
+  animation: sparklePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sparklePulse {
+  0% {
+    transform: translateY(0) scale(0.96);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translateY(-1px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(0.96);
+    opacity: 0.65;
+  }
+}
+
+.credit-strip {
+  margin-top: 1rem;
+  padding: 0.9rem 0.15rem;
+  font-size: 0.92rem;
+}
+
+.credit-strip p {
+  margin: 0;
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.credit-strip a {
+  color: var(--accent-deep);
+  font-weight: 800;
+}
+
+.privacy-controls {
+  margin-top: 0.45rem;
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 33, 37, 0.18);
+  background: rgba(16, 33, 37, 0.04);
+}
+
+.privacy-toggle {
+  border: 1px solid rgba(16, 33, 37, 0.24);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  cursor: pointer;
+}
+
+.privacy-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(7, 17, 24, 0.52);
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 1000;
+}
+
+.privacy-modal {
+  width: min(640px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  background: #fffdf8;
+  border-radius: 18px;
+  border: 1px solid rgba(16, 33, 37, 0.16);
+  box-shadow: 0 22px 50px rgba(16, 33, 37, 0.32);
+  padding: 1.1rem 1.15rem;
+}
+
+.privacy-modal h2 {
+  margin: 0 0 0.45rem;
+}
+
+.privacy-modal p {
+  margin: 0.5rem 0;
+  color: #2f3f43;
+}
+
+.privacy-modal-actions {
+  margin-top: 0.8rem;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.storage-toggle-notice {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(16, 33, 37, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(16, 33, 37, 0.18);
+  color: #1f4d37;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.artist-promo-page {
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+.artist-promo-header p {
+  margin: 0.3rem 0 0.75rem;
+}
+
+.artist-promo-personalization {
+  font-size: 0.9rem;
+  color: #2f4f59;
+}
+
+.artist-promo-section {
+  margin-top: 1rem;
+  padding: 0.95rem;
+  border-radius: 14px;
+  border: 1px solid rgba(16, 33, 37, 0.12);
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.artist-promo-section h3 {
+  margin: 0 0 0.35rem;
+}
+
+.artist-promo-field {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.7rem;
+}
+
+.artist-promo-field span {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #2f3f43;
+}
+
+.artist-promo-input {
+  width: 100%;
+  border: 1px solid rgba(16, 33, 37, 0.18);
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  background: #fff;
+}
+
+.artist-promo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+}
+
+.artist-promo-search-message {
+  margin: 0.65rem 0 0;
+  color: #334b53;
+  font-size: 0.88rem;
+}
+
+.artist-bpm-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.75rem;
+  font-size: 0.88rem;
+  border: 1px solid rgba(16, 33, 37, 0.12);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.artist-bpm-table thead {
+  background: linear-gradient(130deg, rgba(184, 219, 229, 0.35), rgba(255, 249, 239, 0.4));
+  border-bottom: 2px solid rgba(16, 33, 37, 0.15);
+}
+
+.artist-bpm-table th {
+  padding: 0.65rem 0.7rem;
+  text-align: left;
+  font-weight: 700;
+  color: #155d49;
+}
+
+.artist-bpm-table td {
+  padding: 0.6rem 0.7rem;
+  border-bottom: 1px solid rgba(16, 33, 37, 0.08);
+}
+
+.artist-bpm-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.artist-bpm-table tbody tr:hover {
+  background: rgba(199, 234, 215, 0.18);
+}
+
+.artist-search-results {
+  margin-top: 0.8rem;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.artist-search-result {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem;
+  border-radius: 12px;
+  border: 1px solid rgba(16, 33, 37, 0.16);
+  background: #fff;
+  cursor: pointer;
+}
+
+.artist-search-result:hover {
+  border-color: rgba(21, 93, 73, 0.45);
+  box-shadow: 0 8px 18px rgba(16, 33, 37, 0.08);
+}
+
+.artist-search-result.selected {
+  border-color: rgba(21, 93, 73, 0.7);
+  background: linear-gradient(130deg, rgba(199, 234, 215, 0.55), rgba(255, 255, 255, 0.95));
+  animation: artistResultPulse 420ms ease-out;
+}
+
+@keyframes artistResultPulse {
+  0% { box-shadow: 0 0 0 0 rgba(21, 93, 73, 0.42); }
+  60% { box-shadow: 0 0 0 7px rgba(21, 93, 73, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(21, 93, 73, 0); }
+}
+
+.artist-search-result.selected strong {
+  color: #155d49;
+}
+
+/* ── Artist debug panel ─────────────────────────────────── */
+.artist-debug-panel {
+  margin-top: 28px;
+  border-top: 1px dashed rgba(16, 33, 37, 0.15);
+  padding-top: 10px;
+}
+
+.artist-debug-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.78rem;
+  color: rgba(16, 33, 37, 0.45);
+  padding: 4px 0;
+}
+
+.artist-debug-toggle:hover {
+  color: rgba(16, 33, 37, 0.75);
+}
+
+.artist-debug-body {
+  margin-top: 10px;
+  background: rgba(16, 33, 37, 0.035);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 0.78rem;
+}
+
+.artist-debug-warning {
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  border-left: 3px solid #c27d00;
+  border-radius: 6px;
+  background: rgba(194, 125, 0, 0.12);
+  color: #5b3a00;
+  font-weight: 600;
+}
+
+.artist-debug-env {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 0 0 10px;
+}
+
+.artist-debug-env dt {
+  font-weight: 600;
+  color: rgba(16, 33, 37, 0.55);
+  white-space: nowrap;
+}
+
+.artist-debug-env dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.artist-debug-env code {
+  font-size: 0.75rem;
+  background: rgba(16, 33, 37, 0.07);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.artist-debug-copy-btn {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  border: 1px solid rgba(21, 93, 73, 0.4);
+  border-radius: 6px;
+  background: rgba(21, 93, 73, 0.07);
+  color: #155d49;
+  cursor: pointer;
+}
+
+.artist-debug-copy-btn:hover {
+  background: rgba(21, 93, 73, 0.14);
+}
+
+.artist-debug-empty {
+  color: rgba(16, 33, 37, 0.45);
+  font-style: italic;
+  margin: 0;
+}
+
+.artist-debug-log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.artist-debug-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.6);
+  border-left: 3px solid rgba(16, 33, 37, 0.15);
+}
+
+.artist-debug-entry.ok { border-left-color: #2a9d6f; }
+.artist-debug-entry.error { border-left-color: #c0392b; background: rgba(192, 57, 43, 0.05); }
+.artist-debug-entry.pending { border-left-color: #e67e22; }
+
+.artist-debug-status {
+  font-weight: 700;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.artist-debug-entry.ok .artist-debug-status { color: #2a9d6f; }
+.artist-debug-entry.error .artist-debug-status { color: #c0392b; }
+.artist-debug-entry.pending .artist-debug-status { color: #e67e22; }
+
+.artist-debug-query { font-weight: 500; }
+.artist-debug-duration { color: rgba(16, 33, 37, 0.5); font-size: 0.72rem; }
+.artist-debug-http { color: #8a4f00; font-size: 0.72rem; font-weight: 600; }
+.artist-debug-code { color: #6c5ce7; font-size: 0.72rem; font-weight: 600; }
+.artist-debug-count { color: #2a9d6f; font-size: 0.72rem; }
+.artist-debug-error { color: #c0392b; font-size: 0.72rem; width: 100%; word-break: break-word; }
+.artist-debug-time { color: rgba(16, 33, 37, 0.35); font-size: 0.68rem; margin-left: auto; }
+
+.artist-search-result img {
+  width: 128px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.artist-search-result span {
+  display: grid;
+  gap: 0.22rem;
+}
+
+.artist-search-result strong {
+  font-size: 0.95rem;
+  line-height: 1.25;
+  color: #1c2d34;
+}
+
+.artist-search-result small {
+  color: #4b666f;
+}
+
+.artist-promo-result {
+  border-color: rgba(28, 104, 78, 0.22);
+  background: linear-gradient(130deg, rgba(199, 234, 215, 0.42), rgba(255, 255, 255, 0.9));
+}
+
+.artist-promo-link {
+  display: block;
+  margin-top: 0.35rem;
+  color: #155d49;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.artist-promo-error {
+  margin-top: 0.65rem;
+  color: #8d2f2f;
+  font-weight: 700;
+}
+
+.artist-promo-copy-message {
+  margin-top: 0.55rem;
+  color: #22573a;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 980px) {
+  .calculator,
+  .songs,
+  .player {
+    grid-column: span 12;
+  }
+
+  .song-list li {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .song-list li > div:last-child {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .action-btn,
+  .song-list button {
+    min-height: 44px;
+  }
+
+  .session-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .compact-mobile-actions .action-btn {
+    padding: 0.52rem 0.6rem;
+    min-height: 0;
+    font-size: 0.88rem;
+  }
+
+  .session-actions.with-rotate-start-copy {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .session-actions.with-rotate-start-copy .guide-rotate-start-copy {
+    grid-column: 1 / -1;
+    justify-self: end;
+    font-size: 0.78rem;
+  }
+
+  .mobile-rotate-start-row {
+    margin-top: 0.1rem;
+  }
+
+  .player .player-frame-shell {
+    min-height: 240px;
+    aspect-ratio: 16 / 9;
+  }
+
+  .artist-search-result {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+
+  .artist-search-result img {
+    width: 104px;
+  }
+
+  .player iframe,
+  .player .player-frame {
+    min-height: 200px;
+  }
+
+  .player.compact-mobile-frame .player-frame-shell {
+    aspect-ratio: 16 / 9;
+    min-height: 240px;
+  }
+
+  .player.compact-mobile-frame iframe,
+  .player.compact-mobile-frame .player-frame {
+    min-height: 200px;
+  }
+
+  .player.compact-mobile-frame {
+    padding-bottom: 1rem;
+  }
+
+  .player-restored-chip {
+    font-size: 0.72rem;
+  }
+
+  .mouth-map {
+    width: 100%;
+    max-width: 420px;
+  }
+
+  .last-song-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+
+/* Keep the pre-start brush control deliberately quiet and compact. */
+.map-center-ticker.bottom-slot.brush-control-instruction {
+  width: auto;
+  max-width: 82%;
+  padding: 0.16rem 0.34rem;
+  border: 0;
+  box-shadow: none;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.map-center-ticker.bottom-slot.brush-control-instruction strong {
+  font-size: 0.58rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+
+/* Optional alternating-hand coordination challenge beside the rotating-start control. */
+.mobile-rotate-start-row {
+  justify-content: space-between;
+  gap: 0.7rem;
+  align-items: center;
+}
+
+.brain-challenge-copy {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.brain-challenge-info-link {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #1d5f88;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.brain-challenge-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(12, 31, 43, 0.48);
+}
+
+.brain-challenge-modal {
+  position: relative;
+  width: min(92vw, 430px);
+  border-radius: 18px;
+  padding: 1.15rem 1.2rem;
+  background: #fff;
+  box-shadow: 0 18px 50px rgba(12, 31, 43, 0.28);
+  color: #22373b;
+}
+
+.brain-challenge-modal h3 {
+  margin: 0 2rem 0.7rem 0;
+  font-size: 1.05rem;
+}
+
+.brain-challenge-modal p {
+  margin: 0.6rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.brain-challenge-close {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.7rem;
+  border: 0;
+  background: transparent;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+
+/* Three optional controls fit on one line when space allows and wrap on narrow phones. */
+.mobile-rotate-start-row {
+  flex-wrap: wrap;
+  row-gap: 0.35rem;
+}
+
+.mobile-rotate-start-row .guide-rotate-start-copy,
+.mobile-rotate-start-row .brain-challenge-copy,
+.mobile-rotate-start-row .brain-challenge-info-link {
+  white-space: nowrap;
+}
+
+.mobile-rotate-start-row .brain-challenge-copy {
+  flex-shrink: 0;
+}
+
+
+/* Alternate-hands start cue: visible only during the pre-brush countdown. */
+.countdown-hand-cue {
+  position: absolute;
+  z-index: 8;
+  top: 12px;
+  right: 12px;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.94);
+  border: 2px solid rgba(53, 122, 112, 0.38);
+  box-shadow: 0 4px 14px rgba(31, 70, 65, 0.16);
+  pointer-events: none;
+}
+.countdown-hand-cue.left .countdown-hand-icon {
+  transform: scaleX(-1);
+}
+.countdown-hand-icon {
+  font-size: 34px;
+  line-height: 1;
+}
+.countdown-hand-cue strong {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  line-height: 1;
+  background: #fff;
+  border: 1px solid rgba(53, 122, 112, 0.35);
+}
+
+
+/* Keep hygienist Extra Care surfaces identifiable after they have been brushed. */
+.tooth-focus-complete-marker {
+  fill: none;
+  stroke: #F4A261;
+  stroke-width: 2.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+
+/* Upcoming workflow step is informational, never navigable. */
+.workflow-tab.workflow-tab-coming-next:disabled {
+  cursor: default;
+  opacity: 1;
+  background: #f5f2ec;
+  color: #645b51;
+  border-style: dashed;
+  overflow-wrap: anywhere;
+}
+.workflow-coming-next-label {
+  display: block;
+  font-size: 0.72em;
+  font-weight: 500;
+  margin-top: 0.15rem;
+}
+
+.song-video-picker {
+  --picker-padding: 1rem;
+  width: min(36rem, calc(100% - 2rem));
+  max-height: min(85dvh, 42rem);
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #334155;
+  border-radius: 1rem;
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.song-video-picker[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.song-video-picker::backdrop {
+  background: rgb(2 6 23 / 75%);
+}
+
+.song-video-picker-header,
+.song-video-results li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.625rem;
+  align-items: center;
+}
+
+.song-video-picker-header {
+  padding: 0.75rem var(--picker-padding);
+  border-bottom: 1px solid #334155;
+}
+
+.song-video-picker-header h2,
+.song-video-picker-header p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.song-video-picker-header h2 {
+  font-size: 1.125rem;
+}
+
+.song-video-picker-header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: #cbd5e1;
+}
+
+.song-video-picker-body {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--picker-padding);
+}
+
+.song-video-status:not(:empty) {
+  padding: 0.65rem 0;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+}
+
+.song-video-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.song-video-results li {
+  padding: 0.5rem 0;
+}
+
+.song-video-results li:has(> img) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.song-video-results li + li {
+  border-top: 1px solid #334155;
+}
+
+.song-video-results img {
+  width: 4.5rem;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.25rem;
+}
+
+.song-video-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+.song-video-channel-label {
+  display: inline-block;
+  margin-inline-start: 0.4rem;
+  color: #a7f3d0;
+  font-size: 0.75rem;
+}
+
+.song-video-title,
+.song-video-views {
+  display: block;
+  color: #cbd5e1;
+  font-size: 0.8125rem;
+}
+
+.song-video-picker .action-btn {
+  justify-self: end;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .song-video-picker {
+    --picker-padding: 0.75rem;
+    position: fixed;
+    inset: auto 0 0;
+    width: auto;
+    max-width: 100%;
+    max-height: 82dvh;
+    margin: 0;
+    border-radius: 1rem 1rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .song-video-results img {
+    width: 2.75rem;
+  }
+
+  .song-video-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}

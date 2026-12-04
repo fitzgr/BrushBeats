@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import SongList from "./components/SongList";
+import SongVideoPicker from "./components/SongVideoPicker";
 import Player from "./components/Player";
 import BrushingGuide from "./components/BrushingGuide";
 import HouseholdSetupPanel from "./components/HouseholdSetupPanel";
@@ -328,6 +329,7 @@ function App() {
   const [sessionStartSegmentKey, setSessionStartSegmentKey] = useState(null);
   const [brushControlCue, setBrushControlCue] = useState(null);
   const [queuedSongPreview, setQueuedSongPreview] = useState(null);
+  const [videoPicker, setVideoPicker] = useState(null);
   const [playerCommand, setPlayerCommand] = useState({ type: "idle", nonce: 0 });
   const [autoRestoredBrushView, setAutoRestoredBrushView] = useState(false);
   const [geoCountry, setGeoCountry] = useState(null);
@@ -1616,17 +1618,16 @@ function App() {
     }
   }
 
-  async function handleQueueStoredSong(song, source = "favorites") {
-    if (!song?.title || !song?.artist) {
-      return;
-    }
+  function handleQueueStoredSong(song, source = "favorites") {
+    if (!song?.title || !song?.artist) return;
 
-    await handleSelectSong(song, source);
-    trackEvent("stored_song_queued", {
-      source,
-      title: song.title,
-      artist: song.artist
-    });
+    const videoId = normalizeYoutubeVideoId(song.youtubeVideoId) ||
+      (source === "lastSession" ? parsePlayerVideoId(lastSession?.youtube) : null);
+    if (videoId) {
+      handleQueueVideo(song, source, { videoId });
+    } else {
+      setVideoPicker({ song, source });
+    }
   }
 
   function handleToggleFavoriteSong(song) {
@@ -1998,7 +1999,21 @@ function App() {
     setSongDurationSeconds(Number(duration) || 0);
   }
 
-  async function handleSelectSong(song, source = "generated") {
+  function handleQueueVideo(song, source, video) {
+    const videoId = normalizeYoutubeVideoId(video?.videoId);
+    if (!videoId) return;
+
+    const queuedSong = { ...song, youtubeVideoId: videoId };
+    latestVideoLookupRef.current += 1;
+    setLoading((previous) => ({ ...previous, player: false }));
+    setVideoPicker(null);
+    setSelectedSong(queuedSong);
+    setPlayerData({ ...video, videoId, embedUrl: buildYoutubeEmbedUrl(videoId) });
+    setSongDurationSeconds(0);
+    setError("");
+    if (source === "favorites" || source === "lastSession") {
+      trackEvent("stored_song_queued", { source, title: song.title, artist: song.artist });
+    }
     trackEvent("song_selected", { title: song.title, artist: song.artist, source });
     setAutoRestoredBrushView(false);
     setQueuedStoredSongKey(source === "favorites" || source === "lastSession" ? toSongKey(song) : "");
@@ -2007,19 +2022,18 @@ function App() {
       selectionSource: source,
       selectedTitle: song.title,
       selectedArtist: song.artist,
-      youtubeQueryMode: "direct-title-artist"
+      youtubeMatchedTitle: video?.title || null,
+      youtubeMatchedChannel: video?.channelTitle || null,
+      youtubeQueryMode: "user-selected-video"
     }));
     queuedSongRef.current = null;
     setQueuedSongPreview(null);
     if (storageConsent === "granted") {
-      addFavoriteSong(song);
-      setFavoriteSongs((current) => [{ ...song, savedAt: Date.now() }, ...current.filter((item) => toSongKey(item) !== toSongKey(song))].slice(0, 25));
+      addFavoriteSong(queuedSong);
+      setFavoriteSongs((current) => [{ ...queuedSong, savedAt: Date.now() }, ...current.filter((item) => toSongKey(item) !== toSongKey(song))].slice(0, 25));
     }
-    // Navigate to step 3 immediately so the user sees the brush page
-    // while the YouTube lookup runs in the background.
     setAppView("brush");
     setWorkflowStep("brush");
-    return handleSelectSongWithOptions(song, { autoplay: false, source });
   }
 
   const preloadSharedYoutubeVideo = useCallback((videoId, videoTitle = "Artist Spotlight Video", source = "shared-video-id") => {
@@ -2140,7 +2154,7 @@ function App() {
         youtubeQueryMode: "direct-title-artist"
       }));
 
-      // Ensure we're on step 3 (already set in handleSelectSong, but guard for direct calls).
+      // Keep legacy session restoration on the brushing guide.
       setAppView("brush");
       setWorkflowStep("brush");
 
@@ -2237,7 +2251,8 @@ function App() {
         song: {
           title: selectedSong.title,
           artist: selectedSong.artist,
-          bpm: selectedSong.bpm
+          bpm: selectedSong.bpm,
+          youtubeVideoId: selectedSong.youtubeVideoId
         },
         youtube: playerData?.embedUrl
           ? {
@@ -2754,7 +2769,7 @@ function App() {
                     className={`action-btn secondary${queuedStoredSongKey === toSongKey(lastSession.song) ? " is-queued" : ""}`}
                     onClick={() => handleQueueStoredSong(lastSession.song, "lastSession")}
                   >
-                    {queuedStoredSongKey === toSongKey(lastSession.song) ? t("common.buttons.queued") : t("common.buttons.queue")}
+                    {queuedStoredSongKey === toSongKey(lastSession.song) ? t("common.buttons.queued") : t((normalizeYoutubeVideoId(lastSession.song.youtubeVideoId) || parsePlayerVideoId(lastSession.youtube)) ? "common.buttons.queue" : "music.videoPicker.select")}
                   </button>
                 </div>
               )}
@@ -2767,13 +2782,21 @@ function App() {
                       className={`action-btn secondary${queuedStoredSongKey === toSongKey(song) ? " is-queued" : ""}`}
                       onClick={() => handleQueueStoredSong(song, "favorites")}
                     >
-                      {queuedStoredSongKey === toSongKey(song) ? t("common.buttons.queued") : t("common.buttons.queue")}
+                      {queuedStoredSongKey === toSongKey(song) ? t("common.buttons.queued") : t(normalizeYoutubeVideoId(song.youtubeVideoId) ? "common.buttons.queue" : "music.videoPicker.select")}
                     </button>
                     <button type="button" className="action-btn secondary" onClick={() => handleToggleFavoriteSong(song)}>{t("music.favorites.remove")}</button>
                   </div>
                 </div>
               ))}
             </section>
+          )}
+          {videoPicker && (
+            <SongVideoPicker
+              key={toSongKey(videoPicker.song)}
+              song={videoPicker.song}
+              onClose={() => setVideoPicker(null)}
+              onChoose={(video) => handleQueueVideo(videoPicker.song, videoPicker.source, video)}
+            />
           )}
           <SongList
             songs={songs}
@@ -2791,7 +2814,7 @@ function App() {
             onCommitDanceability={(value) => commitSongFilter("danceability", value)}
             onCommitAcousticness={(value) => commitSongFilter("acousticness", value)}
             onKeywordChange={setKeyword}
-            onSelectSong={handleSelectSong}
+            onSelectSong={(song) => setVideoPicker({ song, source: "generated" })}
             onRegenerate={regenerateSongs}
             favorites={favoriteSongs}
             onToggleFavorite={handleToggleFavoriteSong}
