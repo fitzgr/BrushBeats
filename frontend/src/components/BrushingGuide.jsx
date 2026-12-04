@@ -607,7 +607,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
   const transitionBufferSeconds = Number(bpmData?.transitionBufferSeconds || 1);
   const segments = useMemo(() => {
     const brushingSegments = buildSegments(topTeeth, bottomTeeth, sessionStartSegmentKey, { brushingHand, brushType });
-    return isFlossing ? buildFlossingSegments(brushingSegments) : brushingSegments;
+    return isFlossing ? buildFlossingSegments(brushingSegments, sessionStartSegmentKey) : brushingSegments;
   }, [bottomTeeth, brushType, brushingHand, isFlossing, sessionStartSegmentKey, topTeeth]);
   // A tooth receives extra care only when it was explicitly selected.
   // Do not recreate an individual's former hygienist recommendations.
