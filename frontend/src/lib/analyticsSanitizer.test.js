@@ -64,3 +64,29 @@ test("tooth-specific analytics are not allowed, including previously grouped ran
   assert.deepEqual(sanitizeAnalyticsEvent("song_playback_finished_during_flossing", { song_title: "private" }), { name: "song_playback_finished_during_flossing", params: {} });
   assert.deepEqual(sanitizeAnalyticsEvent("song_selected", { source: "private-user-slug" }), { name: "song_selected", params: {} });
 });
+
+test("routine reminder analytics allow only aggregate choices and counts", () => {
+  assert.deepEqual(sanitizeAnalyticsEvent("routine_reminder_settings_opened", {
+    entry_point: "completion_prompt", slot_count: 3, configured_count: 2, enabled_count: 1,
+    reminder_message: "Private health detail", user_id: "user-secret", household_id: "household-secret"
+  }), {
+    name: "routine_reminder_settings_opened",
+    params: { entry_point: "completion_prompt", slot_count: 3, configured_count: 2, enabled_count: 1 }
+  });
+  assert.deepEqual(sanitizeAnalyticsEvent("routine_reminder_removed", {
+    slot_count: 1, configured_count: 1, enabled_count: 1, removed_configured: true,
+    message: "private", morningEnd: "09:30"
+  }), {
+    name: "routine_reminder_removed",
+    params: { slot_count: 1, configured_count: 1, enabled_count: 1, removed_configured: true }
+  });
+  assert.deepEqual(sanitizeAnalyticsEvent("routine_reminder_frequency_changed", {
+    frequency: "morning", morningEnd: "09:30", slot_count: 1
+  }), { name: "routine_reminder_frequency_changed", params: { frequency: "morning", slot_count: 1 } });
+  assert.deepEqual(sanitizeAnalyticsEvent("routine_reminder_frequency_changed", {
+    frequency: "private-user-value", slot_count: 1
+  }), { name: "routine_reminder_frequency_changed", params: { slot_count: 1 } });
+  assert.deepEqual(sanitizeAnalyticsEvent("routine_reminders_shown", {
+    shown_count: 2, messages: ["private"], schedule_time: "20:30"
+  }), { name: "routine_reminders_shown", params: { shown_count: 2 } });
+});

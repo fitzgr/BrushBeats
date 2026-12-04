@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS } from "../lib/routineReminder";
+import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
 export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled }) {
   const { t } = useTranslation();
@@ -9,10 +10,34 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
     if (startOpen) summaryRef.current?.focus();
   }, [startOpen]);
 
-  const update = (index, patch) => onChange(settings.map((item, i) => i === index ? { ...item, ...patch } : item));
+  const update = (index, patch) => {
+    const previous = settings[index];
+    const next = settings.map((item, i) => i === index ? { ...item, ...patch } : item);
+    if (patch.enabled !== undefined && patch.enabled !== previous.enabled) {
+      trackRoutineReminderEvent("routine_reminder_enabled_changed", next, { enabled: patch.enabled });
+    }
+    if (patch.frequency !== undefined && patch.frequency !== previous.frequency) {
+      trackRoutineReminderEvent("routine_reminder_frequency_changed", next, { frequency: patch.frequency });
+    }
+    if (patch.message !== undefined) {
+      const wasSet = Boolean(previous.message.trim());
+      const isSet = Boolean(patch.message.trim());
+      if (!wasSet && isSet) trackRoutineReminderEvent("routine_reminder_message_set", next);
+      if (wasSet && !isSet) trackRoutineReminderEvent("routine_reminder_message_cleared", next);
+    }
+    onChange(next);
+  };
 
   return (
-    <details className="routine-reminder-settings" open={startOpen || undefined}>
+    <details
+      className="routine-reminder-settings"
+      open={startOpen || undefined}
+      onToggle={(event) => {
+        if (event.currentTarget.open && !startOpen) {
+          trackRoutineReminderEvent("routine_reminder_settings_opened", settings, { entry_point: "teeth_step" });
+        }
+      }}
+    >
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
       <div className="routine-reminder-settings-fields">
         {settings.map((reminder, index) => (
@@ -46,13 +71,21 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
                 <input type="time" value={reminder.eveningStart} onChange={(event) => update(index, { eveningStart: event.target.value })} />
               </label>
             )}
-            <button type="button" className="action-btn secondary" onClick={() => onChange(settings.filter((_, i) => i !== index))}>
+            <button type="button" className="action-btn secondary" onClick={() => {
+              const next = settings.filter((_, i) => i !== index);
+              trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
+              onChange(next);
+            }}>
               {t("settings.routineReminder.remove", { defaultValue: "Remove reminder" })}
             </button>
           </fieldset>
         ))}
         {settings.length < MAX_ROUTINE_REMINDERS && (
-          <button type="button" className="action-btn secondary" onClick={() => onChange([...settings, { ...DEFAULT_ROUTINE_REMINDER, enabled: true }])}>
+          <button type="button" className="action-btn secondary" onClick={() => {
+            const next = [...settings, { ...DEFAULT_ROUTINE_REMINDER, enabled: true }];
+            trackRoutineReminderEvent("routine_reminder_added", next);
+            onChange(next);
+          }}>
             {t("settings.routineReminder.add", { defaultValue: "Add reminder" })}
           </button>
         )}

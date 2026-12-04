@@ -23,7 +23,15 @@ const EVENT_FIELDS = Object.freeze({
   account_email_verified: [],
   account_sign_in_completed: [],
   household_cloud_connected: [],
-  workflow_step_view: ["step"]
+  workflow_step_view: ["step"],
+  routine_reminder_settings_opened: ["entry_point", "slot_count", "configured_count", "enabled_count"],
+  routine_reminder_added: ["slot_count", "configured_count", "enabled_count"],
+  routine_reminder_removed: ["slot_count", "configured_count", "enabled_count", "removed_configured"],
+  routine_reminder_enabled_changed: ["slot_count", "configured_count", "enabled_count", "enabled"],
+  routine_reminder_frequency_changed: ["slot_count", "configured_count", "enabled_count", "frequency"],
+  routine_reminder_message_set: ["slot_count", "configured_count", "enabled_count"],
+  routine_reminder_message_cleared: ["slot_count", "configured_count", "enabled_count"],
+  routine_reminders_shown: ["shown_count"]
 });
 
 const CATEGORY_FIELDS = Object.freeze({
@@ -32,10 +40,12 @@ const CATEGORY_FIELDS = Object.freeze({
   source: ["generated", "favorites", "lastsession", "manual", "search"],
   trigger: ["start_brushing"],
   step: ["teeth", "music", "floss", "brush"],
+  entry_point: ["teeth_step", "completion_prompt"],
+  frequency: ["always", "morning", "evening"],
   session_type: ["brush", "floss", "brushing", "flossing"]
 });
-const BOOLEAN_FIELDS = new Set(["has_error", "migration_review", "extend_enabled"]);
-const NUMBER_FIELDS = new Set(["duration_seconds", "remaining_seconds"]);
+const BOOLEAN_FIELDS = new Set(["has_error", "migration_review", "extend_enabled", "enabled", "removed_configured"]);
+const NUMBER_FIELDS = new Set(["duration_seconds", "remaining_seconds", "slot_count", "configured_count", "enabled_count", "shown_count"]);
 
 function safeCategory(value) {
   return typeof value === "string" && /^[a-z][a-z0-9_-]{0,39}$/i.test(value)

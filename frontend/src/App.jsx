@@ -7,6 +7,7 @@ import Player from "./components/Player";
 import BrushingGuide from "./components/BrushingGuide";
 import RoutineReminderSettings from "./components/RoutineReminderSettings";
 import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
+import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { getNextGuideStepAfterCompletion } from "./lib/guideWorkflow";
 import HouseholdSetupPanel from "./components/HouseholdSetupPanel";
 import HouseholdOverviewPanel from "./components/HouseholdOverviewPanel";
@@ -2048,9 +2049,13 @@ function App() {
       const activity = sessionActivityRef.current;
       trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
       if (advanceAfterGuideCompletion(activity)) return;
+      const reminderMessages = getRoutineReminderMessages(routineReminder, activity, new Date());
+      if (reminderMessages.length) {
+        trackEvent("routine_reminders_shown", { shown_count: reminderMessages.length });
+      }
       setCompletedReminder({
         profileKey: reminderProfileKey,
-        messages: getRoutineReminderMessages(routineReminder, activity, new Date())
+        messages: reminderMessages
       });
       setBrushingPhase("complete");
     }
@@ -2417,6 +2422,7 @@ function App() {
   }
 
   function openRoutineReminderSettings() {
+    trackRoutineReminderEvent("routine_reminder_settings_opened", routineReminder, { entry_point: "completion_prompt" });
     navigateWorkflowStep("teeth");
     setReminderSettingsOpen(true);
   }
