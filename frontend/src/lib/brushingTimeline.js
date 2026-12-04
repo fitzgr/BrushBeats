@@ -1,4 +1,10 @@
 export const DEFAULT_FLOSS_EDGE_SECONDS = 3;
+export const DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS = 2;
+
+export function normalizeFlossFocusAdjustmentSeconds(value) {
+  const numeric = value == null || value === "" ? DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS : Number(value);
+  return Number.isFinite(numeric) ? Math.max(0, Math.min(5, Math.round(numeric * 2) / 2)) : DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS;
+}
 export const FLOSS_MOVE_SECONDS = 0.5;
 export const FLOSS_JAW_SECONDS = 1;
 
@@ -256,7 +262,7 @@ function resolveToothDurations(segments, secondsPerTooth, options = {}) {
     return weightedEntries.map((entry) => ({
       ...entry,
       quadrantIndex: getQuadrantIndex(entry.segmentIndex),
-      durationSeconds: normalizeFlossEdgeSeconds(secondsPerTooth) * entry.weight
+      durationSeconds: normalizeFlossEdgeSeconds(secondsPerTooth) + (entry.weight > 1 ? entry.weight - 1 : 0)
     }));
   }
 
@@ -394,7 +400,8 @@ export function buildBrushingSessionTimeline({
   focusModes = new Map(),
   extendEnabled = false,
   focusWeight = 1.5,
-  flossing = false
+  flossing = false,
+  flossFocusAdjustmentSeconds = DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS
 } = {}) {
   const transitionTimeline = buildTimeline(segments, secondsPerTooth, transitionBufferSeconds, { flossing });
   const totalTransitionSeconds = transitionTimeline
@@ -407,13 +414,14 @@ export function buildBrushingSessionTimeline({
     uniformToothTiming: extendEnabled,
     fixedToothTiming: flossing,
     toothWeightResolver: ({ jaw, mapIndex, surface }) => {
-      if (extendEnabled) return 1;
       const mode = focusModes.get(`${jaw}:${mapIndex}`);
+      if (flossing) return mode === "both" || mode === surface ? 1 + normalizeFlossFocusAdjustmentSeconds(flossFocusAdjustmentSeconds) : 1;
+      if (extendEnabled) return 1;
       return mode === "both" || mode === surface ? focusWeight : 1;
     }
   });
 
-  if (!extendEnabled || !focusModes.size) {
+  if (flossing || !extendEnabled || !focusModes.size) {
     return baseTimeline;
   }
 
