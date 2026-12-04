@@ -158,7 +158,7 @@ export function buildFlossingSegments(segments) {
     // Upper and lower displayed contact halves are mirrored. Match the
     // contact order to the actual travel direction on each arch.
     const firstSurface = jaw === "top"
-      ? (leftToRight ? "front" : "back")
+      ? (leftToRight ? "back" : "front")
       : (leftToRight ? "front" : "back");
     for (const mapIndex of orderedIndices) {
       for (const surface of [firstSurface, oppositeSurface(firstSurface)]) {
