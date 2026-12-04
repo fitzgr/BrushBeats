@@ -1056,10 +1056,10 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
     return state;
   }
 
-  const countdownPreviewSegment = !isFlossing && brushingPhase === "countdown" && sessionStartSegmentKey
+  const countdownPreviewSegment = brushingPhase === "countdown" && (isFlossing || sessionStartSegmentKey)
     ? segments[0]
     : null;
-  const countdownStepMs = countdownPreviewSegment ? rotatingStartCueMs : 1000;
+  const countdownStepMs = isFlossing ? (startCountdownRemainingMs > 3000 ? 2000 : 1000) : countdownPreviewSegment ? rotatingStartCueMs : 1000;
   const countdownNumber = Math.max(1, Math.ceil(startCountdownRemainingMs / countdownStepMs));
   const countdownNumberY = countdownPreviewSegment?.jaw === "top" ? 290 : 120;
   const countdownPath = countdownPreviewSegment?.mapIndices;
@@ -1069,11 +1069,13 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
         clampNumber((2 * countdownStepMs - startCountdownRemainingMs) / (0.8 * countdownStepMs), 0, 1) * (countdownPath.length - 1)
       )]
     : countdownStartIndex;
-  const countdownSide = countdownPreviewSegment?.key.split("-").at(-1);
+  const countdownSide = isFlossing
+    ? (countdownPreviewSegment?.surface === (countdownPreviewSegment?.jaw === "top" ? "back" : "front") ? "left" : "right")
+    : countdownPreviewSegment?.key.split("-").at(-1);
   const countdownPreviewLabel = countdownPreviewSegment && (
     countdownNumber === 3 ? t(`brushing.jaw.${countdownPreviewSegment.jaw}`)
       : countdownNumber === 2 ? t(`brushing.side.${countdownSide}`)
-        : t(countdownPreviewSegment.surface === "front" ? "brushing.guide.startFrontTooth" : "brushing.guide.startInsideTooth")
+        : isFlossing ? `${countdownSide === "left" ? "Left" : "Right"} outside edge` : t(countdownPreviewSegment.surface === "front" ? "brushing.guide.startFrontTooth" : "brushing.guide.startInsideTooth")
   );
   const effectiveOrientationSide = countdownSide || activeSide;
   const effectiveOrientationJaw = countdownPreviewSegment?.jaw || activeJaw;
@@ -1251,10 +1253,10 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
       const celebrateFrontSurface = Boolean(rowCelebration && celebrationSurfaceTarget?.jaw === jaw && celebrationSurfaceTarget?.surface === "front");
       const celebrateBackSurface = Boolean(rowCelebration && celebrationSurfaceTarget?.jaw === jaw && celebrationSurfaceTarget?.surface === "back");
       const isCountdownJaw = countdownPreviewSegment?.jaw === jaw;
-      const countdownFlashesJaw = isCountdownJaw && countdownNumber === 3;
+      const countdownFlashesJaw = isCountdownJaw && countdownNumber === 3 && !isFlossing;
       const countdownHighlightsTooth = isCountdownJaw &&
         (countdownFlashesJaw || (countdownNumber === 2 && mapIndex === countdownSweepIndex));
-      const countdownSurface = isCountdownJaw && countdownNumber === 1 && mapIndex === countdownStartIndex
+      const countdownSurface = isCountdownJaw && (isFlossing || countdownNumber === 1) && mapIndex === countdownStartIndex
         ? countdownPreviewSegment.surface
         : null;
       const countdownFlashClass = countdownFlashesJaw ? " countdown-jaw-flash" : "";
