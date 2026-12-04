@@ -25,10 +25,10 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
     const patch = draft;
     const next = settings.map((item, i) => i === index ? draft : item);
     if (patch.enabled !== undefined && patch.enabled !== previous.enabled) {
-      trackRoutineReminderEvent("routine_reminder_enabled_changed", next, { enabled: patch.enabled });
+      trackRoutineReminderEvent("routine_reminder_enabled_changed", next, { enabled: patch.enabled, reminder_number: index + 1 });
     }
     if (patch.frequency !== undefined && patch.frequency !== previous.frequency) {
-      trackRoutineReminderEvent("routine_reminder_frequency_changed", next, { frequency: patch.frequency });
+      trackRoutineReminderEvent("routine_reminder_frequency_changed", next, { frequency: patch.frequency, reminder_number: index + 1 });
     }
     if (patch.message !== undefined) {
       const wasSet = Boolean(previous.message.trim());
@@ -64,9 +64,9 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
         {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
           <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
-            <label>
+            <label style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: ".4rem", width: "100%" }}>
+              <span>{t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}</span>
               <input type="checkbox" checked={reminder.enabled} onChange={(event) => edit(index, { enabled: event.target.checked })} />
-              {t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}
             </label>
             <label style={{ display: "block", width: "100%", minWidth: 0, opacity: reminder.enabled ? 1 : 0.6 }}>
               <span>{t("settings.routineReminder.message", { defaultValue: "Reminder message" })}</span>
@@ -99,19 +99,19 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
               </label>
             )}
             {!reminder.enabled && <p className="form-note">Reminder off — your message and timing are kept.</p>}
-            <div style={{ display: "flex", gap: ".75rem", alignItems: "center", flexWrap: "wrap" }}>
-              <button type="button" className="action-btn" disabled={!isDirty(index)} onClick={() => save(index)}>Save reminder</button>
+            <div style={{ display: "flex", gap: ".4rem", alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" className="action-btn" style={{ padding: ".35rem .65rem", fontSize: ".85rem" }} disabled={!isDirty(index)} onClick={() => save(index)}>Save reminder</button>
+              <button type="button" className="action-btn secondary" style={{ padding: ".35rem .65rem", fontSize: ".85rem" }} onClick={() => {
+                const next = settings.filter((_, i) => i !== index);
+                setDrafts({});
+                setFeedback({});
+                trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
+                onChange(next);
+              }}>
+                {t("settings.routineReminder.remove", { defaultValue: "Remove reminder" })}
+              </button>
               {isDirty(index) && <small role="status">Unsaved changes</small>}
             </div>
-            <button type="button" className="action-btn secondary" onClick={() => {
-              const next = settings.filter((_, i) => i !== index);
-              setDrafts({});
-              setFeedback({});
-              trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
-              onChange(next);
-            }}>
-              {t("settings.routineReminder.remove", { defaultValue: "Remove reminder" })}
-            </button>
           </fieldset>
         ); })}
         {settings.length < MAX_ROUTINE_REMINDERS && (
