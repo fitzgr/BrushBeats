@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "brushbeats-daily-report",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "triggers": { "crons": ["0 10 * * *", "0 11 * * *"] },
+  "d1_databases": [
+    { "binding": "REPORT_DB", "database_name": "brushbeats-daily-report", "database_id": "REPLACE_WITH_D1_DATABASE_ID" }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "REPORT_TIME_ZONE": "America/Toronto",
+    "GA4_PROD_PROPERTY": "543948567",
+    "GA4_DEV_PROPERTY": "567114852",
+    "GA4_PROD_START_DATE": "2026-07-02",
+    "GA4_DEV_START_DATE": "2026-12-03",
+    "GITHUB_REPOSITORY": "fitzgr/BrushBeats",
+    "PROD_HOST": "brushbeats.ca",
+    "DEV_HOST": "dev.brushbeats.ca",
+    "PROD_URL": "https://brushbeats.ca",
+    "DEV_URL": "https://dev.brushbeats.ca",
+    "CLOUDFLARE_ACCOUNT_ID": "SET_AFTER_ACCOUNT_VERIFICATION",
+    "CF_ZONE_PROD_ID": "SET_AFTER_ZONE_VERIFICATION",
+    "CF_ZONE_DEV_ID": "SET_AFTER_ZONE_VERIFICATION",
+    "CF_PAGES_PROJECT_PROD": "SET_AFTER_PAGES_PROJECT_VERIFICATION",
+    "CF_PAGES_PROJECT_DEV": "SET_AFTER_PAGES_PROJECT_VERIFICATION",
+    "CF_PAGES_ENV_PROD": "SET_AFTER_PAGES_ENVIRONMENT_VERIFICATION",
+    "CF_PAGES_ENV_DEV": "SET_AFTER_PAGES_ENVIRONMENT_VERIFICATION"
+  }
+}
