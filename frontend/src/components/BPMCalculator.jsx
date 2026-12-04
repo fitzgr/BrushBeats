@@ -148,108 +148,67 @@ function BPMCalculator({
       </section>
 
       <div className="controls-grid">
-        <label className="tooth-count-control">
-          <span className="slider-label-row">
-            <span>{t("settings.topTeeth")}</span>
-            <strong className="slider-value-badge">{values.top}</strong>
-          </span>
-          <span className="tooth-range-shell">
-            <input
-              className="tooth-range-input"
-              type="range"
-              min={toothRange.min}
-              max={toothRange.max}
-              step="1"
-              value={values.top}
-              onChange={(event) => onChange("top", Number(event.target.value))}
-            />
-            <span className="tooth-range-ticks" aria-hidden="true">
-              {rangeMarks.map((mark) => (
-                <span
-                  key={`top-${mark}`}
-                  className="tooth-range-tick"
-                  style={{ left: `${((mark - toothRange.min) / Math.max(1, toothRange.max - toothRange.min)) * 100}%` }}
-                />
-              ))}
-            </span>
-          </span>
-          <span className="tooth-range-scale" aria-hidden="true">
-            {perRowMarkers.map((marker) => (
-              <span
-                key={`top-scale-${marker}`}
-                className="tooth-range-scale-label"
-                style={{ left: `${(marker / toothRange.max) * 100}%` }}
-              >
-                {marker}
+        {[
+          {
+            id: "floss-edge",
+            label: t("settings.flossEdgeTime", { defaultValue: "Time per tooth edge" }),
+            value: flossSecondsPerEdge,
+            min: 2,
+            max: 6,
+            onChange: onFlossSecondsPerEdgeChange,
+            prefix: ""
+          },
+          {
+            id: "floss-focus",
+            label: "Flossing Focus Adjustment",
+            value: flossFocusAdjustmentSeconds,
+            min: 0,
+            max: 5,
+            onChange: onFlossFocusAdjustmentSecondsChange,
+            prefix: "+"
+          }
+        ].map((setting) => {
+          const marks = Array.from(
+            { length: Math.round((setting.max - setting.min) / 0.5) + 1 },
+            (_, index) => setting.min + index * 0.5
+          );
+          return (
+            <div className="tooth-count-control" key={setting.id}>
+              <div className="slider-label-row">
+                <label htmlFor={setting.id}>{setting.label}</label>
+                <strong className="slider-value-badge">{setting.prefix}{setting.value.toFixed(1)} s</strong>
+              </div>
+              <span className="tooth-range-shell">
+                <input id={setting.id} className="tooth-range-input" type="range"
+                  min={setting.min} max={setting.max} step="0.5"
+                  value={setting.value} disabled={isBrushControlsLocked}
+                  onChange={(event) => setting.onChange?.(Number(event.target.value))} />
+                <span className="tooth-range-ticks" aria-hidden="true">
+                  {marks.map((mark) => (
+                    <span key={mark} className="tooth-range-tick"
+                      style={{ left: `${((mark - setting.min) / (setting.max - setting.min)) * 100}%` }} />
+                  ))}
+                </span>
               </span>
-            ))}
-          </span>
-          <span className="tooth-range-scale-caption">{t("settings.teethCount")}</span>
-          <span className="slider-range-hint">{toothRange.hint}</span>
-        </label>
-
-        <label className="tooth-count-control">
-          <span className="slider-label-row">
-            <span>{t("settings.bottomTeeth")}</span>
-            <strong className="slider-value-badge">{values.bottom}</strong>
-          </span>
-          <span className="tooth-range-shell">
-            <input
-              className="tooth-range-input"
-              type="range"
-              min={toothRange.min}
-              max={toothRange.max}
-              step="1"
-              value={values.bottom}
-              onChange={(event) => onChange("bottom", Number(event.target.value))}
-            />
-            <span className="tooth-range-ticks" aria-hidden="true">
-              {rangeMarks.map((mark) => (
-                <span
-                  key={`bottom-${mark}`}
-                  className="tooth-range-tick"
-                  style={{ left: `${((mark - toothRange.min) / Math.max(1, toothRange.max - toothRange.min)) * 100}%` }}
-                />
-              ))}
-            </span>
-          </span>
-          <span className="tooth-range-scale" aria-hidden="true">
-            {perRowMarkers.map((marker) => (
-              <span
-                key={`bottom-scale-${marker}`}
-                className="tooth-range-scale-label"
-                style={{ left: `${(marker / toothRange.max) * 100}%` }}
-              >
-                {marker}
-              </span>
-            ))}
-          </span>
-        </label>
-      </div>
-
-      <section className="brush-controls-in-calculator" aria-label={t("settings.flossTimingTitle", { defaultValue: "Flossing timing" })}>
-        <h3>{t("settings.flossTimingTitle", { defaultValue: "Flossing timing" })}</h3>
-        <label className="tooth-count-control">
-          <span className="slider-label-row">
-            <span>{t("settings.flossEdgeTime", { defaultValue: "Time per tooth edge" })}</span>
-            <strong className="slider-value-badge">{flossSecondsPerEdge.toFixed(1)} s</strong>
-          </span>
-          <input className="tooth-range-input" type="range" min="2" max="6" step="0.5"
-            value={flossSecondsPerEdge} disabled={isBrushControlsLocked}
-            onChange={(event) => onFlossSecondsPerEdgeChange?.(Number(event.target.value))} />
-          <span className="slider-label-row"><span>2 s</span><span>6 s</span></span>
-        </label>
-        <label className="tooth-count-control">
-          <span className="slider-label-row">
-            <span>Flossing Focus Adjustment</span>
-            <strong className="slider-value-badge">+{flossFocusAdjustmentSeconds.toFixed(1)} s</strong>
-          </span>
-          <input className="tooth-range-input" type="range" min="0" max="5" step="0.5"
-            value={flossFocusAdjustmentSeconds} disabled={isBrushControlsLocked}
-            onChange={(event) => onFlossFocusAdjustmentSecondsChange?.(Number(event.target.value))} />
-          <span className="slider-label-row"><span>0 s</span><span>+5 s</span></span>
-          <span>Extra time applies only to tooth edges marked as Focus Areas.</span>
-        </label>
+              <div className="floss-slider-mark-buttons" aria-label={`${setting.label} quick selections`}>
+                {marks.map((mark) => (
+                  <button key={mark} type="button"
+                    className={`floss-slider-mark-button${setting.value === mark ? " selected" : ""}`}
+                    style={{ left: `${((mark - setting.min) / (setting.max - setting.min)) * 100}%` }}
+                    disabled={isBrushControlsLocked}
+                    aria-label={`${setting.label}: ${setting.prefix}${mark} seconds`}
+                    aria-pressed={setting.value === mark}
+                    onClick={() => setting.onChange?.(mark)}>
+                    {Number.isInteger(mark) ? `${setting.prefix}${mark}` : ""}
+                  </button>
+                ))}
+              </div>
+              {setting.id === "floss-focus" && (
+                <span>Extra time applies only to tooth edges marked as Focus Areas.</span>
+              )}
+            </div>
+          );
+        })}
         <p aria-live="polite">{t("settings.flossTimeEstimate", {
           defaultValue: "Estimated standard flossing time: {{time}} · {{edges}} edges (including moves)",
           time: (() => { const seconds = Math.ceil(estimateFlossingBaseSeconds(values.top, values.bottom, flossSecondsPerEdge)); return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"); })(),
