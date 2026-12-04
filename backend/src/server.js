@@ -29,6 +29,9 @@ const allowedOriginSet = new Set(
     .filter(Boolean)
 );
 
+// The Cloudflare Dev preview uses the isolated Dev API.
+allowedOriginSet.add("https://brushbeats-dev.pages.dev");
+
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOriginSet.has(origin)) {
