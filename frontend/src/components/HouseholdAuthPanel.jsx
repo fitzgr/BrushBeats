@@ -64,6 +64,20 @@ export default function HouseholdAuthPanel({ household }) {
     return () => { alive = false; };
   }, [configured]);
 
+  useEffect(() => {
+    if (!parent || !household?.householdId) return;
+    let alive = true;
+    getOwnedHouseholds().then((response) => {
+      if (!alive) return;
+      const owned = Array.isArray(response.households) ? response.households : [];
+      setOwnedHouseholds(owned);
+      setEntitlement(owned.find((item) => item.householdId === household.householdId)?.entitlement || null);
+    }).catch(() => {
+      if (alive) setEntitlement(null);
+    });
+    return () => { alive = false; };
+  }, [parent, household?.householdId]);
+
   if (!configured || !household?.householdId) return null;
 
   async function handleSubmit(event) {
@@ -347,6 +361,12 @@ export default function HouseholdAuthPanel({ household }) {
             </div>
           </form>
         </>
+      )}
+      {parent && household?.householdId && (
+        <p className="household-auth-entitlement">
+          Current household: <strong>{household.householdName || "BrushBeats Household"}</strong><br />
+          <small>Household ID: {household.householdId}</small>
+        </p>
       )}
       {parent && ownedHouseholds.some((item) => item.householdId !== household.householdId) && (
         <div className="household-auth-restore">
