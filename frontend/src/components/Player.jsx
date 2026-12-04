@@ -20,6 +20,8 @@ function Player({
   const { t } = useTranslation();
   const hostRef = useRef(null);
   const playerRef = useRef(null);
+  const brushingPhaseRef = useRef(brushingPhase);
+  brushingPhaseRef.current = brushingPhase;
   const tickTimerRef = useRef(null);
   const pendingCommandRef = useRef(null);
   const onPlaybackTickRef = useRef(onPlaybackTick);
@@ -187,7 +189,13 @@ function Player({
 
           if (event.data === window.YT?.PlayerState?.ENDED) {
             stopTickTimer();
-            onSongEndedRef.current?.();
+            const shouldReplay = onSongEndedRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
+            // Repeat the same video only while the guide still needs playback.
+            if (shouldReplay !== false && ["running", "countdown", "awaitingPlayback"].includes(brushingPhaseRef.current)) {
+              playerRef.current?.seekTo?.(0, true);
+              playerRef.current?.playVideo?.();
+              onPlaybackTickRef.current?.(0);
+            }
           }
         }
       }
