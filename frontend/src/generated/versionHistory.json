@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-de4c47e7368e3fb50923af41d5cb57de17d1b183",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "de4c47e7368e3fb50923af41d5cb57de17d1b183",
+    "shortSha": "de4c47e",
+    "timestamp": "2026-12-04T12:45:16-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "Track reminder configuration and display events",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-df90c711f635990b4fad6828ee43dc01cf832446",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "df90c711f635990b4fad6828ee43dc01cf832446",
+    "shortSha": "df90c71",
+    "timestamp": "2026-12-04T12:31:00-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "docs: refresh development version history",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-08e98edc8e68a3a90a01ebc06e7dd687b7b25729",
     "kind": "commit",
     "source": "git-history",
