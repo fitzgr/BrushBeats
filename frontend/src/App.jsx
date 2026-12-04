@@ -105,16 +105,6 @@ function normalizeHygienistFocusModesForValues(rawModes, values) {
   return buildHygienistFocusModeMap(values?.top, values?.bottom, rawModes || {});
 }
 
-function isBrushBeatsDevGithubPages() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  const host = String(window.location.host || "").toLowerCase();
-  const path = String(window.location.pathname || "");
-  return host === "fitzgr.github.io" && path.startsWith("/BrushBeats-dev");
-}
-
 function normalizeYoutubeVideoId(value) {
   const candidate = String(value || "").trim();
   return YOUTUBE_VIDEO_ID_REGEX.test(candidate) ? candidate : null;
@@ -381,7 +371,8 @@ function App() {
   const appliedSharedVideoRef = useRef("");
   const lastRotatingPersistedRef = useRef({ enabled: false, index: 0 });
   const analyticsAvailable = useMemo(() => analyticsEnabled(), []);
-  const enableHygienistFocusExperience = useMemo(() => isBrushBeatsDevGithubPages(), []);
+  // Extra Care is available on both development and production hosts.
+  const enableHygienistFocusExperience = true;
   const device = useDeviceContext();
   const totalTeeth = values.top + values.bottom;
   const toothAgeEstimate = bpmData?.ageEstimate || estimateAgeFromTeethFull(totalTeeth);
@@ -2400,9 +2391,15 @@ function App() {
     setSongRefreshSeed((prev) => prev + 1);
   }
 
-  function handleSongEnded() {
-    if (brushingPhase !== "running" && brushingPhase !== "countdown") {
-      return;
+  function handleSongEnded(finalSeconds) {
+    if (brushingPhase !== "running" && brushingPhase !== "countdown" && brushingPhase !== "awaitingPlayback") {
+      return false;
+    }
+    if (brushingPhase === "running") {
+      const delta = finalSeconds - lastPlaybackTickRef.current;
+      const finalDelta = typeof lastPlaybackTickRef.current === "number" && delta > 0 && delta <= 5 ? delta : 0;
+      if (Number.isFinite(finalSeconds)) handlePlaybackTick(finalSeconds);
+      if (brushingMusicElapsedSeconds + finalDelta >= sessionTotalSeconds - 0.000001) return false;
     }
 
     trackEvent("song_playback_finished_during_brushing", {
@@ -2411,6 +2408,7 @@ function App() {
       queued_title: queuedSongRef.current?.title,
       queued_artist: queuedSongRef.current?.artist
     });
+    return true;
   }
 
   const subtitle = useMemo(() => {
