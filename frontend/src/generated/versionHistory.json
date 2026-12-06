@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-22c8758b03e6280a1e51381706e162ffe55cb43c",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "22c8758b03e6280a1e51381706e162ffe55cb43c",
+    "shortSha": "22c8758",
+    "timestamp": "2026-12-06T05:41:43-05:00",
+    "date": "2026-12-06",
+    "author": "Grant Fitz",
+    "subject": "Improve landing performance and publish crawl directives",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-ad95f4d62a35245f411c642803c34d40e2aca861",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "ad95f4d62a35245f411c642803c34d40e2aca861",
+    "shortSha": "ad95f4d",
+    "timestamp": "2026-12-06T03:16:15-05:00",
+    "date": "2026-12-06",
+    "author": "Grant Fitz",
+    "subject": "Serve Search Console verification on development",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-8efc9cf52af19388feca8945732708ab01b5bd98",
     "kind": "commit",
     "source": "git-history",
