@@ -1,3 +1,4 @@
+import "./MyStoryPage.css";
 function MyStoryPage({ onExit }) {
   return (
     <section className="story-page card" aria-label="My Story About the App">

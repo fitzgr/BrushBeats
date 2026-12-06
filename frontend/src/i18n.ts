@@ -8,6 +8,7 @@ import { trackLanguageContext, trackLanguageFallback } from "./lib/analytics";
 export const SUPPORTED_LANGUAGES = ["en", "es", "tr"] as const;
 export const FALLBACK_LANGUAGE = "en";
 export const SUPPORTED_LANGUAGE_OVERRIDE_KEY = "brushbeats_supported_language_override";
+declare const __ENGLISH_TRANSLATIONS__: Record<string, unknown>;
 
 let languageFallbackInfo = {
   didFallback: false,
@@ -17,6 +18,7 @@ let languageFallbackInfo = {
   fallbackLanguage: FALLBACK_LANGUAGE
 };
 let lastFallbackSignature = "";
+let languageChangeRequest = 0;
 
 function canUseLocalStorage() {
   try {
@@ -151,20 +153,6 @@ async function loadTranslation(language: string): Promise<Record<string, unknown
   }
 }
 
-async function loadTranslations(): Promise<Resource> {
-  const entries = await Promise.all(
-    SUPPORTED_LANGUAGES.map(async (language) => [language, await loadTranslation(language)] as const)
-  );
-
-  return entries.reduce(
-    (resources, [language, translation]) => ({
-      ...resources,
-      [language]: { translation }
-    }),
-    {} as Resource
-  );
-}
-
 function updateFallbackInfo(requestedLanguage: string, resolvedLanguage: string) {
   const needsSupportedLanguageChoice = Boolean(requestedLanguage) && !isSupportedLanguage(requestedLanguage);
   const didFallback = needsSupportedLanguageChoice && resolvedLanguage === FALLBACK_LANGUAGE;
@@ -218,17 +206,33 @@ function updateFallbackInfo(requestedLanguage: string, resolvedLanguage: string)
 }
 
 async function syncDetectedLanguage() {
+  const request = ++languageChangeRequest;
   const requestedLanguage = normalizeRequestedLanguage(detectRequestedLanguage());
   const nextLanguage = resolveRequestedLanguage(requestedLanguage);
 
+  if (!i18n.hasResourceBundle(nextLanguage, "translation")) {
+    const translation = await loadTranslation(nextLanguage);
+    if (Object.keys(translation).length) {
+      i18n.addResourceBundle(nextLanguage, "translation", translation);
+    }
+  }
+  if (request !== languageChangeRequest) {
+    return languageFallbackInfo;
+  }
   await i18n.changeLanguage(nextLanguage);
   updateFallbackInfo(requestedLanguage, i18n.resolvedLanguage || i18n.language || FALLBACK_LANGUAGE);
   return languageFallbackInfo;
 }
 
 const requestedLanguage = normalizeRequestedLanguage(detectRequestedLanguage());
-const resources = await loadTranslations();
 const initialLanguage = resolveRequestedLanguage(requestedLanguage);
+const resources: Resource = { en: { translation: __ENGLISH_TRANSLATIONS__ } };
+if (initialLanguage !== FALLBACK_LANGUAGE) {
+  const translation = await loadTranslation(initialLanguage);
+  if (Object.keys(translation).length) {
+    resources[initialLanguage] = { translation };
+  }
+}
 
 await i18n
   .use(initReactI18next)

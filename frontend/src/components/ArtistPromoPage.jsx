@@ -1,3 +1,4 @@
+import "./ArtistPromoPage.css";
 import { useMemo, useState } from "react";
 import { searchYoutubeVideos } from "../api/client";
 

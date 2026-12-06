@@ -1,22 +1,9 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
-import SongList from "./components/SongList";
-import SongVideoPicker from "./components/SongVideoPicker";
-import Player from "./components/Player";
-import BrushingGuide from "./components/BrushingGuide";
-import RoutineReminderSettings from "./components/RoutineReminderSettings";
 import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { getNextGuideStepAfterCompletion } from "./lib/guideWorkflow";
-import HouseholdSetupPanel from "./components/HouseholdSetupPanel";
-import HouseholdOverviewPanel from "./components/HouseholdOverviewPanel";
-import HouseholdManagementPanel from "./components/HouseholdManagementPanel";
-import HouseholdAuthPanel from "./components/HouseholdAuthPanel";
-import TranslationWorkshop from "./components/TranslationWorkshop";
-import VersionHistory from "./components/VersionHistory";
-import MyStoryPage from "./components/MyStoryPage";
-import ArtistPromoPage from "./components/ArtistPromoPage";
 import { clearPersistedPhase2Data, loadPersistedAppState } from "./db/appStateService";
 import { loadHouseholdOverview, switchActiveHouseholdUser } from "./db/householdOverviewService";
 import { awardAchievementsForUser } from "./db/achievementEngineService";
@@ -27,7 +14,7 @@ import { completeHouseholdOnboarding, saveHouseholdOnboardingDraft, setHousehold
 import { createBrushingSession, logToothChange, updateUser } from "./db/storeHelpers";
 import { getUserScopedState, saveUserScopedDefaults, saveUserScopedFavoriteSongs, saveUserScopedLastSession } from "./db/userScopedStateService";
 import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.ts";
-import { getGeoCountry, getSongs } from "./api/client";
+import { getSongs } from "./api/client";
 import { parsePlayerVideoId } from "./lib/playerVideoId";
 import { calculateBpm } from "./lib/bpm";
 import { buildBrushingSessionTimeline, buildSegments, buildFlossingSegments, normalizeFlossEdgeSeconds, DEFAULT_FLOSS_EDGE_SECONDS, normalizeFlossFocusAdjustmentSeconds, DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS } from "./lib/brushingTimeline";
@@ -63,6 +50,32 @@ import { OVERLAY_THEME_AUTO } from "./lib/overlayThemes";
 import { mergePreferenceDefaults } from "./lib/preferenceFreshness";
 import { buildUserMusicContext } from "./lib/userMusicContext";
 import "./App.css";
+
+const SongList = deferComponent(() => import("./components/SongList"));
+const SongVideoPicker = deferComponent(() => import("./components/SongVideoPicker"));
+const Player = deferComponent(() => import("./components/Player"));
+const BrushingGuide = deferComponent(() => import("./components/BrushingGuide"));
+const RoutineReminderSettings = deferComponent(() => import("./components/RoutineReminderSettings"));
+const HouseholdSetupPanel = deferComponent(() => import("./components/HouseholdSetupPanel"));
+const HouseholdOverviewPanel = deferComponent(() => import("./components/HouseholdOverviewPanel"));
+const HouseholdManagementPanel = deferComponent(() => import("./components/HouseholdManagementPanel"));
+const HouseholdAuthPanel = deferComponent(() => import("./components/HouseholdAuthPanel"));
+const TranslationWorkshop = deferComponent(() => import("./components/TranslationWorkshop"));
+const VersionHistory = deferComponent(() => import("./components/VersionHistory"));
+const MyStoryPage = deferComponent(() => import("./components/MyStoryPage"));
+const ArtistPromoPage = deferComponent(() => import("./components/ArtistPromoPage"));
+
+function deferComponent(load) {
+  const DeferredComponent = lazy(load);
+  return function DeferredPanel(props) {
+    const { t } = useTranslation();
+    return (
+      <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+        <DeferredComponent {...props} />
+      </Suspense>
+    );
+  };
+}
 
 const DEFAULT_VALUES = { top: 16, bottom: 16 };
 const DEFAULT_BRUSH_DURATION_SECONDS = 120;
@@ -359,7 +372,6 @@ function App() {
   const [videoPicker, setVideoPicker] = useState(null);
   const [playerCommand, setPlayerCommand] = useState({ type: "idle", nonce: 0 });
   const [autoRestoredBrushView, setAutoRestoredBrushView] = useState(false);
-  const [geoCountry, setGeoCountry] = useState(null);
   const [completionMessage, setCompletionMessage] = useState("");
   const [songsDebugInfo, setSongsDebugInfo] = useState(null);
   const [favoriteSongs, setFavoriteSongs] = useState([]);
@@ -581,36 +593,6 @@ function App() {
       has_error: migrationNotice.kind === "migration-failed"
     });
   }, [migrationNotice]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    async function fetchGeoCountry() {
-      try {
-        const response = await getGeoCountry();
-        if (isMounted) {
-          setGeoCountry(response);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setGeoCountry({
-            ok: false,
-            ip: "unknown",
-            country: "Unknown",
-            countryCode: "--",
-            source: "error",
-            detail: err?.message || "lookup failed"
-          });
-        }
-      }
-    }
-
-    void fetchGeoCountry();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (brushingPhase !== "complete") {
@@ -1967,12 +1949,12 @@ function App() {
       try {
         setLoading((prev) => ({ ...prev, songs: true }));
         const userMusicContext = buildUserMusicContext({
-          countryCode: geoCountry?.countryCode,
           targetBpm: Number(bpmData.searchBpm || 120),
           toothCount: totalTeeth,
           genreHint: keyword,
           ageBucket: inferMusicAgeBucket(effectiveAgeEstimate)
         });
+        // The songs endpoint resolves the listener country when none is provided.
         const result = await getSongs({
           bpm: bpmData.searchBpm,
           tolerance: songFilters.tolerance,
@@ -1986,6 +1968,7 @@ function App() {
           genreHint: userMusicContext.genreHint,
           ageBucket: userMusicContext.ageBucket
         });
+        if (cancelled) return;
         const queryKey = `${totalTeeth}:${Math.round(bpmData.searchBpm)}:${songFilters.tolerance}:${songFilters.danceability}:${songFilters.acousticness}:${keyword.trim().toLowerCase()}`;
         const seenForQuery = seenSongsByQueryRef.current.get(queryKey) || new Set();
         const fetchedSongs = result.songs || [];
@@ -1997,20 +1980,18 @@ function App() {
 
         seenSongsByQueryRef.current.set(queryKey, seenForQuery);
 
-        if (!cancelled) {
-          setSongs(unseenSongs);
-          setSongsDebugInfo((previous) => ({
-            ...(previous || {}),
-            source: result.source,
-            queryUsed: result.queryUsed,
-            contextUsed: result.contextUsed,
-            geoSource: result.geoSource,
-            fetchedCount: fetchedSongs.length,
-            shownCount: unseenSongs.length
-          }));
-          setIsSongPoolExhausted(fetchedSongs.length > 0 && unseenSongs.length === 0);
-          setError("");
-        }
+        setSongs(unseenSongs);
+        setSongsDebugInfo((previous) => ({
+          ...(previous || {}),
+          source: result.source,
+          queryUsed: result.queryUsed,
+          contextUsed: result.contextUsed,
+          geoSource: result.geoSource,
+          fetchedCount: fetchedSongs.length,
+          shownCount: unseenSongs.length
+        }));
+        setIsSongPoolExhausted(fetchedSongs.length > 0 && unseenSongs.length === 0);
+        setError("");
       } catch (err) {
         if (!cancelled) {
           setError(err.message);
@@ -2030,7 +2011,7 @@ function App() {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, geoCountry?.countryCode, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep]);
+  }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep]);
 
   function updateDraftSongFilter(key, value) {
     setDraftSongFilters((prev) => ({ ...prev, [key]: value }));

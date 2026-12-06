@@ -1,5 +1,6 @@
 {
   "common": {
+    "loading": "Cargando…",
     "buttons": {
       "allowAnalytics": "Permitir analiticas",
       "decline": "Rechazar",

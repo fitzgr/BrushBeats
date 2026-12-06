@@ -1,3 +1,4 @@
+import "./TranslationWorkshop.css";
 import { useEffect, useMemo, useState } from "react";
 import { getAdminLocale, saveAdminLocale } from "../api/client";
 import { buildAgeEstimateFromActualAge } from "../lib/teethAge";

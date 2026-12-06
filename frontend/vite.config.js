@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'fs'
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)))
+const englishTranslations = JSON.parse(readFileSync(new URL('./public/locales/en/translation.json', import.meta.url)))
 
 const repositoryName = process.env.GITHUB_REPOSITORY?.split('/')[1]
 const defaultBasePath = repositoryName ? `/${repositoryName}/` : '/BrushBeats/'
@@ -13,7 +14,8 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH || defaultBasePath,
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(version)
+    __APP_VERSION__: JSON.stringify(version),
+    __ENGLISH_TRANSLATIONS__: JSON.stringify(englishTranslations)
   },
   server: {
     proxy: {
