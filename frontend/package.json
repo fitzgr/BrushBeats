@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/inject-version.js && node scripts/export-roadmap.js && vite",
     "build": "node scripts/inject-version.js && node scripts/export-roadmap.js && vite build",
+    "postbuild": "node scripts/publish-dev-verification.js",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "node --test"

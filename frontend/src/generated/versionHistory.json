@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-8efc9cf52af19388feca8945732708ab01b5bd98",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "8efc9cf52af19388feca8945732708ab01b5bd98",
+    "shortSha": "8efc9cf",
+    "timestamp": "2026-12-04T18:24:55-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "Restore upper and lower tooth count sliders alongside flossing timing controls",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-3b11eaa8727e54bc09e9d23e06626ac1d7f74d3d",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "3b11eaa8727e54bc09e9d23e06626ac1d7f74d3d",
+    "shortSha": "3b11eaa",
+    "timestamp": "2026-12-04T18:04:39-05:00",
+    "date": "2026-12-04",
+    "author": "Grant Fitz",
+    "subject": "docs: refresh development version history",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-54edf9bc0b6a81c1cc91955b83239be7e96d41b5",
     "kind": "commit",
     "source": "git-history",
