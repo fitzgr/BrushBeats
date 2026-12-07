@@ -1,6 +1,6 @@
 export function normalizeMetronomeBpm(value){const bpm=Number(value);return Number.isFinite(bpm)&&bpm>0?Math.min(300,Math.max(30,bpm)):120;}
 
-export function chooseMetronomeReason({online,hasVideo,stalled=false,videoFailed=false}){if(online===false)return "offline";if(!hasVideo)return "no-video";if(stalled||videoFailed)return "video-unavailable";return null;}
+export function chooseMetronomeReason({online,hasVideo,stalled=false,videoFailed=false,manual=false}){if(manual)return "manual";if(online===false)return "offline";if(!hasVideo)return "no-video";if(stalled||videoFailed)return "video-unavailable";return null;}
 
 export function advanceLocalClock(elapsed,deltaMs,total){return Math.min(total,Math.max(0,elapsed)+Math.max(0,deltaMs)/1000);}
 

@@ -72,3 +72,10 @@ test("visual cue follows opposite jaw and makes room for positioning cues", () =
   assert.deepEqual(getMetronomeOrbPosition("top"), { x: 180, y: 295 });
   assert.deepEqual(getMetronomeOrbPosition("top", true), { x: 252, y: 295 });
 });
+
+test("manual offline mode overrides video availability without changing automatic fallback", () => {
+  assert.equal(chooseMetronomeReason({ online: true, hasVideo: true, manual: true }), "manual");
+  assert.equal(chooseMetronomeReason({ online: false, hasVideo: true, manual: true }), "manual");
+  assert.equal(chooseMetronomeReason({ online: true, hasVideo: true, manual: false }), null);
+  assert.equal(chooseMetronomeReason({ online: false, hasVideo: true, manual: false }), "offline");
+});

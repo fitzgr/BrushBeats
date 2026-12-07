@@ -314,6 +314,8 @@ function App() {
   const [brushingPhase, setBrushingPhase] = useState("idle");
   const [networkOffline, setNetworkOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   const [metronomeReason, setMetronomeReason] = useState(null);
+  const [offlineModeEnabled, setOfflineModeEnabled] = useState(false);
+  const [offlineModeInfoOpen, setOfflineModeInfoOpen] = useState(false);
   const [metronomeNoticeOpen, setMetronomeNoticeOpen] = useState(false);
   const metronomeReasonRef = useRef(null);
   const localMetronomeRef = useRef(null);
@@ -2090,7 +2092,17 @@ function App() {
   function selectMetronome(reason) {
     metronomeReasonRef.current = reason;
     setMetronomeReason(reason);
-    setMetronomeNoticeOpen(Boolean(reason));
+    setMetronomeNoticeOpen(Boolean(reason && reason !== "manual"));
+  }
+
+  const offlineModeChecked = offlineModeEnabled || Boolean(metronomeReason);
+  const offlineModeLocked = ["running", "paused", "countdown", "awaitingPlayback"].includes(brushingPhase);
+
+  function handleOfflineModeChange(checked) {
+    if (offlineModeLocked) return;
+    setOfflineModeEnabled(checked);
+    if (!checked) selectMetronome(null);
+    else issuePlayerCommand("pause");
   }
 
   function handlePlaybackUnavailable() {
@@ -2314,6 +2326,7 @@ function App() {
     const shouldResume = Boolean(options.resumeFromPause);
     const shouldRestartVideo = Boolean(options.restartVideo);
     const fallback = (shouldResume && metronomeReasonRef.current) || chooseMetronomeReason({
+      manual: offlineModeEnabled,
       online: navigator.onLine,
       hasVideo: Boolean(parsePlayerVideoId(playerData))
     });
@@ -2928,7 +2941,7 @@ function App() {
       {migrationNotice?.kind === "bootstrapped-household" && !error && <p className="info-banner">{t("app.migration.bootstrappedHousehold")}</p>}
       {migrationNotice?.kind === "migration-failed" && !error && <p className="error-banner">{t("app.migration.failedLegacyStorage")}</p>}
 
-      {networkOffline && !metronomeReason && (
+      {networkOffline && !metronomeReason && !offlineModeEnabled && (
         <p className="info-banner" role="status">{t("offline.networkNotice", { defaultValue: "Internet connection unavailable. This may be due to a power outage or network interruption. Open Flossing or Brushing to continue with a local metronome." })}</p>
       )}
       {metronomeNoticeOpen && metronomeReason && isGuideStep && (
@@ -3022,6 +3035,19 @@ function App() {
             {isFlossing ? (<><p><strong>Standard (Extend off):</strong> Every edge receives your selected time; focus sides receive 1.5× that time without shortening other edges.</p><p><strong>Extend on:</strong> Floss all selected tooth sides during the standard pass, then revisit marked focus areas. The additional pass increases the total session time so you can wrap the floss around each tooth.</p><p>The Extend checkbox controls the extra pass; Focus Areas identifies the tooth sides receiving that attention.</p></>) : (<><p><strong>Standard (Extend off):</strong> Your entire brushing session fits the time you selected. Hygienist-highlighted surfaces get about 1.5× the attention, so other surfaces receive a little less time.</p>
             <p><strong>Extend on:</strong> First, every tooth surface gets an equal share of your selected brushing time. After the full-mouth pass, Brush Beats returns only to the highlighted surfaces and gives each the same brushing time again.</p>
             <p>Extend adds that focused second pass <strong>after</strong> your selected time. A two- or three-second starting cue shows the nearest highlighted tooth on the finishing jaw first, when available; short brush-move pauses are added when highlighted surfaces are apart, with more time for top-to-bottom moves. Rotate starting tooth also changes the starting order of this pass.</p></>)}
+          </section>
+        </div>
+      )}
+
+      {offlineModeInfoOpen && (
+        <div className="brain-challenge-backdrop" role="presentation" onClick={() => setOfflineModeInfoOpen(false)}>
+          <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="offline-mode-info-title" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") setOfflineModeInfoOpen(false); }}>
+            <button type="button" className="brain-challenge-close" autoFocus aria-label="Close" onClick={() => setOfflineModeInfoOpen(false)}>×</button>
+            <h3 id="offline-mode-info-title">{t("offline.modeTitle", { defaultValue: "Offline Mode" })}</h3>
+            <p>{t("offline.modeIntro", { defaultValue: "Keep brushing and flossing to your rhythm without streaming a music video. Brush Beats uses a locally generated metronome and a synchronized visual pulse at your current BPM." })}</p>
+            <p>{t("offline.modeExamples", { defaultValue: "Use it during power outages, camping, travel, poor internet connections, or whenever you want a quieter routine without music. Mute your device if you prefer to follow just the visual pulse." })}</p>
+            <p>{t("offline.modeBehavior", { defaultValue: "Check the box to use the metronome even when internet is available. Brush Beats also checks it automatically if playback fails. Your routine continues at the same pace; you can change the setting between routines. Uncheck it to return to video when available." })}</p>
+            <p>{t("offline.modeLimit", { defaultValue: "Keep Brush Beats open before losing internet. Opening the website from scratch offline is not yet supported." })}</p>
           </section>
         </div>
       )}
@@ -3148,7 +3174,7 @@ function App() {
             {selectedSong && (
               <>
                 <p className="brush-selected-song">{t("brushing.selectedSong", { title: selectedSong.title, artist: selectedSong.artist })}</p>
-                {!parsePlayerVideoId(playerData) && !metronomeReason && (
+                {!parsePlayerVideoId(playerData) && !metronomeReason && !offlineModeEnabled && (
                   <p className="info-banner">{t("offline.noVideoHint", { defaultValue: "No playable video is ready. You can still start with the local metronome." })}</p>
                 )}
 
@@ -3176,7 +3202,8 @@ function App() {
             compactMobileFrame={device.isMobile && isGuideStep}
             showRestoredSessionBadge={device.isMobile && autoRestoredBrushView}
             playbackCommand={playerCommand}
-            metronomeActive={Boolean(metronomeReason)}
+            metronomeActive={offlineModeChecked}
+            disableVideo={offlineModeEnabled}
             metronomeBpm={selectedBrushBpm}
             onPlaybackUnavailable={handlePlaybackUnavailable}
             onPlaybackTick={handlePlaybackTick}
@@ -3202,6 +3229,10 @@ function App() {
                       onChange={(event) => setExtendEnabled(event.target.checked)}
                     />
                     <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setExtendInfoOpen(true); }}>Extend</button>
+                  </label>
+                  <label className="brush-start-rotation-toggle-row brain-challenge-copy">
+                    <input type="checkbox" aria-label={t("offline.modeTitle", { defaultValue: "Offline Mode" })} checked={offlineModeChecked} disabled={offlineModeLocked} onChange={(event) => handleOfflineModeChange(event.target.checked)} />
+                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setOfflineModeInfoOpen(true); }}>{t("offline.modeTitle", { defaultValue: "Offline Mode" })}</button>
                   </label>
                   <label className="brush-start-rotation-toggle-row brain-challenge-copy">
                     <input
@@ -3239,6 +3270,10 @@ function App() {
                 extendEnabled={extendEnabled}
                 onExtendEnabledChange={setExtendEnabled}
                 onExtendInfoClick={() => setExtendInfoOpen(true)}
+                offlineModeChecked={offlineModeChecked}
+                offlineModeLocked={offlineModeLocked}
+                onOfflineModeChange={handleOfflineModeChange}
+                onOfflineModeInfoClick={() => setOfflineModeInfoOpen(true)}
                 startCountdownRemainingMs={countdownRemainingMs}
                 rotatingStartCueMs={ROTATING_START_CUE_MS}
                 sessionStartSegmentKey={sessionStartSegmentKey}

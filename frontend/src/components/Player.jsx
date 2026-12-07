@@ -13,6 +13,7 @@ function Player({
   autoplayToken,
   playbackCommand,
   metronomeActive = false,
+  disableVideo = false,
   metronomeBpm = 120,
   onPlaybackUnavailable,
   onPlaybackTick,
@@ -36,7 +37,7 @@ function Player({
   onPlaybackUnavailableRef.current = onPlaybackUnavailable;
   const [apiReady, setApiReady] = useState(Boolean(window.YT?.Player));
   const [playerError, setPlayerError] = useState("");
-  const videoId = useMemo(() => parsePlayerVideoId(playerData), [playerData]);
+  const videoId = useMemo(() => disableVideo ? null : parsePlayerVideoId(playerData), [disableVideo, playerData]);
 
   useEffect(() => {
     onPlaybackTickRef.current = onPlaybackTick;
@@ -127,7 +128,9 @@ function Player({
   }, [stopTickTimer, videoId]);
 
   useEffect(() => {
+    if (disableVideo) return;
     if (window.YT?.Player) {
+      setApiReady(true);
       return;
     }
 
@@ -159,15 +162,20 @@ function Player({
       window.onYouTubeIframeAPIReady = previous;
       window.removeEventListener("online", ensureScript);
     };
-  }, []);
+  }, [disableVideo]);
 
   useEffect(() => {
     if (!apiReady || !hostRef.current || playerRef.current || !videoId) {
       return;
     }
 
+    // YouTube replaces its mount node with an iframe; retain a React-owned wrapper
+    // so the player can be destroyed and recreated when Offline Mode is toggled.
+    const host = hostRef.current;
+    const mount = document.createElement("div");
+    host.replaceChildren(mount);
     try {
-      playerRef.current = new window.YT.Player(hostRef.current, {
+      playerRef.current = new window.YT.Player(mount, {
       width: "100%",
       height: "100%",
       host: "https://www.youtube-nocookie.com",
@@ -236,6 +244,7 @@ function Player({
     return () => {
       stopTickTimer();
       destroyPlayer();
+      host.replaceChildren();
     };
   }, [apiReady, applyPlayerCommand, destroyPlayer, selectedSong?.title, startTickTimer, stopTickTimer, t, videoId]);
 
@@ -299,7 +308,7 @@ function Player({
       )}
 
       {selectedSong && (
-        <>
+        <div hidden={disableVideo}>
           {showRestoredSessionBadge && (
             <div className="player-meta-row">
               <span className="player-restored-chip">{t("player.restoredSession")}</span>
@@ -325,7 +334,7 @@ function Player({
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
       {children}
     </section>
