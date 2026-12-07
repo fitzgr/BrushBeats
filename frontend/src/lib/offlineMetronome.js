@@ -14,6 +14,17 @@ export function getMetronomeBeatPhase(now, origin, periodMs) {
   return ((now - origin) % periodMs) / periodMs;
 }
 
+export function isMetronomeDownbeat(beatIndex) {
+  return beatIndex % 4 === 0;
+}
+
+export function getMetronomeBeatState(now, origin, periodMs) {
+  const phase = getMetronomeBeatPhase(now, origin, periodMs);
+  if (phase === null) return null;
+  const beatIndex = Math.floor((now - origin) / periodMs);
+  return { phase, downbeat: isMetronomeDownbeat(beatIndex) };
+}
+
 export function getMetronomeOrbPosition(activeJaw, offsetForCue = false) {
   return { x: offsetForCue ? 252 : 180, y: activeJaw === "bottom" ? 125 : 295 };
 }
@@ -28,7 +39,8 @@ export function createLocalMetronome(browser = window) {
   let periodMs = 500;
   let nextBeatIndex = 0;
   const now = () => browser.performance.now();
-  const getBeatPhase = () => getMetronomeBeatPhase(now(), beatOrigin, periodMs);
+  const getBeatState = () => getMetronomeBeatState(now(), beatOrigin, periodMs);
+  const getBeatPhase = () => getBeatState()?.phase ?? null;
 
   function unlock() {
     try {
@@ -77,9 +89,10 @@ export function createLocalMetronome(browser = window) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         oscillator.type = "sine";
-        oscillator.frequency.value = 950;
+        const downbeat = isMetronomeDownbeat(nextBeatIndex);
+        oscillator.frequency.value = downbeat ? 1100 : 950;
         gain.gain.setValueAtTime(0.0001, nextBeat);
-        gain.gain.exponentialRampToValueAtTime(0.24, nextBeat + 0.004);
+        gain.gain.exponentialRampToValueAtTime(downbeat ? 0.30 : 0.19, nextBeat + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.0001, nextBeat + 0.055);
         oscillator.connect(gain);
         gain.connect(context.destination);
@@ -104,5 +117,5 @@ export function createLocalMetronome(browser = window) {
     context = null;
   }
 
-  return { unlock, start, stop, close, getBeatPhase, setSoundEnabled };
+  return { unlock, start, stop, close, getBeatPhase, getBeatState, setSoundEnabled };
 }

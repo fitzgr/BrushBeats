@@ -2174,7 +2174,7 @@ function App() {
     if (isGuideStep && appView === "brush" && metronomeReason && brushingPhase === "awaitingPlayback") beginLocalCountdown();
   }, [isGuideStep, appView, metronomeReason, brushingPhase]);
 
-  const readMetronomeBeatPhase = useCallback(() => localMetronomeRef.current?.getBeatPhase() ?? null, []);
+  const readMetronomeBeatState = useCallback(() => localMetronomeRef.current?.getBeatState() ?? null, []);
   const localBeatPlaying = Boolean(metronomeReason && isGuideStep && appView === "brush" && shouldWatchPlayback(brushingPhase));
   useEffect(() => {
     if (!localBeatPlaying) return;
@@ -2896,7 +2896,7 @@ function App() {
           >
             {t("app.workflow.music")}
           </button>
-          <button type="button" className={`workflow-tab${workflowStep === "floss" ? " active" : ""}`} onClick={() => navigateWorkflowStep("floss")}>3. {t("app.workflow.floss", { defaultValue: "Flossing" })}</button>
+          <button type="button" className={`workflow-tab${workflowStep === "floss" ? " active" : ""}`} onClick={() => navigateWorkflowStep("floss")}>3. {t("app.workflow.floss", { defaultValue: "Floss" })}</button>
           <button
             type="button"
             className={`workflow-tab${workflowStep === "brush" ? " active" : ""}`}
@@ -2977,7 +2977,7 @@ function App() {
       {migrationNotice?.kind === "migration-failed" && !error && <p className="error-banner">{t("app.migration.failedLegacyStorage")}</p>}
 
       {networkOffline && !metronomeReason && !offlineModeEnabled && (
-        <p className="info-banner" role="status">{t("offline.networkNotice", { defaultValue: "Internet connection unavailable. This may be due to a power outage or network interruption. Open Flossing or Brushing to continue with a local metronome." })}</p>
+        <p className="info-banner" role="status">{t("offline.networkNotice", { defaultValue: "Internet connection unavailable. This may be due to a power outage or network interruption. Open Floss or Brush to continue with a local metronome." })}</p>
       )}
       {metronomeNoticeOpen && metronomeReason && isGuideStep && (
         <section
@@ -3293,7 +3293,7 @@ function App() {
               )}
               <BrushingGuide
                 metronomeActive={Boolean(metronomeReason)}
-                readMetronomeBeatPhase={readMetronomeBeatPhase}
+                readMetronomeBeatState={readMetronomeBeatState}
                 key={`guide-embedded-${workflowStep}-${device.isMobile ? "mobile" : "desktop"}-${values.top}-${values.bottom}-${brushDurationSeconds}`}
                 bpmData={bpmData}
                 isFlossing={isFlossing}

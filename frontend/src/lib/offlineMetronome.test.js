@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMetronomeBpm, chooseMetronomeReason, advanceLocalClock, shouldWatchPlayback, createLocalMetronome, getMetronomeBeatPhase, getMetronomeOrbPosition } from "./offlineMetronome.js";
+import { normalizeMetronomeBpm, chooseMetronomeReason, advanceLocalClock, shouldWatchPlayback, createLocalMetronome, getMetronomeBeatPhase, getMetronomeBeatState, getMetronomeOrbPosition } from "./offlineMetronome.js";
 
 test("fallback detects offline browser and stalled/unavailable playback even on Wi-Fi", () => {
   assert.equal(chooseMetronomeReason({ online: false, hasVideo: true }), "offline");
@@ -115,4 +115,48 @@ test("sound toggle preserves visual clock and cancels scheduled tones", () => {
   assert.equal(starts.length, 2);
   assert.equal(m.getBeatPhase(), 0.5);
   m.stop();
+});
+
+test("four-beat measure accents beat one without changing tempo, even while muted", () => {
+  let time = 1000;
+  let tick;
+  const tones = [];
+  const gains = [];
+  class AudioContext {
+    state = "running";
+    get currentTime() { return time / 1000; }
+    destination = {};
+    createOscillator() {
+      const frequency = {};
+      return { frequency, connect() {}, disconnect() {}, start(at) { tones.push({ at, frequency: frequency.value }); }, stop() {} };
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime(value) { if (value > 0.01) gains.push(value); } }, connect() {}, disconnect() {} };
+    }
+  }
+  const m = createLocalMetronome({ performance: { now: () => time }, AudioContext, setInterval(fn) { tick = fn; return 1; }, clearInterval() {} });
+  m.unlock();
+  m.start(120);
+  assert.equal(m.getBeatState(), null);
+  for (let i = 0; i < 5; i++) {
+    time = 1025 + i * 500 - 50;
+    if (i > 0) tick();
+    time = 1025 + i * 500;
+    assert.deepEqual(m.getBeatState(), { phase: 0, downbeat: i % 4 === 0 });
+  }
+  assert.equal(tones.length, 5);
+  assert.deepEqual(tones.map(tone => tone.frequency), [1100, 950, 950, 950, 1100]);
+  assert.deepEqual(gains, [0.30, 0.19, 0.19, 0.19, 0.30]);
+  tones.forEach((tone, i) => assert.ok(Math.abs(tone.at - (1.025 + i * 0.5)) < 0.000001));
+  m.setSoundEnabled(false);
+  time = 3525;
+  tick();
+  assert.deepEqual(m.getBeatState(), { phase: 0, downbeat: false });
+  time = 5025;
+  tick();
+  assert.deepEqual(m.getBeatState(), { phase: 0, downbeat: true });
+  assert.equal(tones.length, 5);
+  m.stop();
+  assert.equal(m.getBeatState(), null);
+  assert.equal(getMetronomeBeatState(1250, 1000, 500).phase, 0.5);
 });
