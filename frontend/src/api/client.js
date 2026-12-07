@@ -9,6 +9,9 @@ async function request(path) {
 }
 
 async function requestWithOptions(path, options = {}) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error(i18n.t("offline.apiUnavailable", { defaultValue: "Internet connection unavailable. You can continue brushing or flossing with the local metronome." }));
+  }
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let response;

@@ -16,6 +16,9 @@ import { getUserScopedState, saveUserScopedDefaults, saveUserScopedFavoriteSongs
 import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.ts";
 import { getSongs } from "./api/client";
 import { parsePlayerVideoId } from "./lib/playerVideoId";
+import { advanceLocalClock, chooseMetronomeReason, createLocalMetronome, PLAYBACK_STALL_MS, shouldWatchPlayback } from "./lib/offlineMetronome";
+import Player from "./components/Player";
+import BrushingGuide from "./components/BrushingGuide";
 import { calculateBpm } from "./lib/bpm";
 import { buildBrushingSessionTimeline, buildSegments, buildFlossingSegments, normalizeFlossEdgeSeconds, DEFAULT_FLOSS_EDGE_SECONDS, normalizeFlossFocusAdjustmentSeconds, DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS } from "./lib/brushingTimeline";
 import { buildFocusSurfaceModeMapFromSelector } from "./lib/focusModes";
@@ -53,8 +56,6 @@ import "./App.css";
 
 const SongList = deferComponent(() => import("./components/SongList"));
 const SongVideoPicker = deferComponent(() => import("./components/SongVideoPicker"));
-const Player = deferComponent(() => import("./components/Player"));
-const BrushingGuide = deferComponent(() => import("./components/BrushingGuide"));
 const RoutineReminderSettings = deferComponent(() => import("./components/RoutineReminderSettings"));
 const HouseholdSetupPanel = deferComponent(() => import("./components/HouseholdSetupPanel"));
 const HouseholdOverviewPanel = deferComponent(() => import("./components/HouseholdOverviewPanel"));
@@ -311,6 +312,12 @@ function App() {
   const [songRefreshSeed, setSongRefreshSeed] = useState(0);
   const [timer, setTimer] = useState({ running: false, remaining: DEFAULT_BRUSH_DURATION_SECONDS });
   const [brushingPhase, setBrushingPhase] = useState("idle");
+  const [networkOffline, setNetworkOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
+  const [metronomeReason, setMetronomeReason] = useState(null);
+  const [metronomeNoticeOpen, setMetronomeNoticeOpen] = useState(false);
+  const metronomeReasonRef = useRef(null);
+  const localMetronomeRef = useRef(null);
+  const lastVideoAdvanceRef = useRef(0);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
   const [songDurationSeconds, setSongDurationSeconds] = useState(0);
   const [brushingMusicElapsedSeconds, setBrushingMusicElapsedSeconds] = useState(0);
@@ -1939,7 +1946,8 @@ function App() {
   }, [brushingPhase, countdownRemainingMs, sessionTotalSeconds]);
 
   useEffect(() => {
-    if (!bpmData?.searchBpm || (workflowStep !== "music" && brushingPhase !== "running")) {
+    if (networkOffline || metronomeReason || !bpmData?.searchBpm || (workflowStep !== "music" && brushingPhase !== "running")) {
+      if (networkOffline || metronomeReason) setLoading((previous) => previous.songs ? { ...previous, songs: false } : previous);
       return;
     }
 
@@ -2011,7 +2019,7 @@ function App() {
       cancelled = true;
       window.clearTimeout(timeout);
     };
-  }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep]);
+  }, [bpmData?.searchBpm, brushingPhase, effectiveAgeEstimate, keyword, songFilters, songRefreshSeed, totalTeeth, workflowStep, networkOffline, metronomeReason]);
 
   function updateDraftSongFilter(key, value) {
     setDraftSongFilters((prev) => ({ ...prev, [key]: value }));
@@ -2079,11 +2087,76 @@ function App() {
     }
   }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder]);
 
+  function selectMetronome(reason) {
+    metronomeReasonRef.current = reason;
+    setMetronomeReason(reason);
+    setMetronomeNoticeOpen(Boolean(reason));
+  }
+
+  function handlePlaybackUnavailable() {
+    if (metronomeReasonRef.current || !shouldWatchPlayback(brushingPhase)) return;
+    selectMetronome(chooseMetronomeReason({ online: navigator.onLine, hasVideo: Boolean(parsePlayerVideoId(playerData)), videoFailed: true }));
+    issuePlayerCommand("pause");
+    setError("");
+  }
+
+  const fallbackFromWatchdog = useEffectEvent(handlePlaybackUnavailable);
+  const beginLocalCountdown = useEffectEvent(beginBrushingCountdown);
+
+  useEffect(() => {
+    const update = () => setNetworkOffline(navigator.onLine === false);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    update();
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (appView !== "brush" || !isGuideStep || metronomeReason || !shouldWatchPlayback(brushingPhase)) return;
+    const check = () => {
+      if (navigator.onLine === false || performance.now() - lastVideoAdvanceRef.current >= PLAYBACK_STALL_MS) fallbackFromWatchdog();
+    };
+    check();
+    const interval = window.setInterval(check, 500);
+    return () => window.clearInterval(interval);
+  }, [appView, isGuideStep, metronomeReason, brushingPhase, networkOffline]);
+
+  useEffect(() => {
+    if (isGuideStep && appView === "brush" && metronomeReason && brushingPhase === "awaitingPlayback") beginLocalCountdown();
+  }, [isGuideStep, appView, metronomeReason, brushingPhase]);
+
+  const localBeatPlaying = Boolean(metronomeReason && isGuideStep && appView === "brush" && shouldWatchPlayback(brushingPhase));
+  useEffect(() => {
+    if (!localBeatPlaying) return;
+    const metronome = localMetronomeRef.current;
+    metronome?.start(selectedBrushBpm);
+    return () => metronome?.stop();
+  }, [localBeatPlaying, selectedBrushBpm]);
+
+  useEffect(() => {
+    if (!metronomeReason || !isGuideStep || appView !== "brush" || brushingPhase !== "running") return;
+    let previous = performance.now();
+    const interval = window.setInterval(() => {
+      const now = performance.now();
+      const delta = now - previous;
+      previous = now;
+      setBrushingMusicElapsedSeconds((elapsed) => advanceLocalClock(elapsed, delta, sessionTotalSeconds));
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [metronomeReason, isGuideStep, appView, brushingPhase, sessionTotalSeconds]);
+
+  useEffect(() => () => localMetronomeRef.current?.close(), []);
+
   function issuePlayerCommand(type) {
     setPlayerCommand((previous) => ({ type, nonce: previous.nonce + 1 }));
   }
 
   function handlePlaybackTick(seconds) {
+    if (metronomeReasonRef.current) return;
+    if (Number.isFinite(seconds) && seconds > (lastPlaybackTickRef.current ?? 0)) lastVideoAdvanceRef.current = performance.now();
     setPlaybackSeconds(seconds);
 
     if (brushingPhase === "awaitingPlayback" && seconds > 0) {
@@ -2236,14 +2309,18 @@ function App() {
       return;
     }
 
-    if (!parsePlayerVideoId(playerData)) {
-      setError(playerData?.playbackWarning || t("brushing.errors.needsPlayback"));
-      return;
-    }
-
     const totalSeconds = sessionTotalSeconds;
     const shouldResume = Boolean(options.resumeFromPause);
     const shouldRestartVideo = Boolean(options.restartVideo);
+    const fallback = (shouldResume && metronomeReasonRef.current) || chooseMetronomeReason({
+      online: navigator.onLine,
+      hasVideo: Boolean(parsePlayerVideoId(playerData))
+    });
+    if (!shouldResume || fallback !== metronomeReasonRef.current) selectMetronome(fallback);
+    // Unlock local audio from the same user gesture, even when video starts normally.
+    localMetronomeRef.current ||= createLocalMetronome();
+    localMetronomeRef.current.unlock();
+    lastVideoAdvanceRef.current = performance.now();
 
     if (shouldResume) {
       if (countdownRemainingMs > 0) {
@@ -2273,7 +2350,9 @@ function App() {
       setBrushingPhase("awaitingPlayback");
     }
 
-    if (shouldResume) {
+    if (fallback) {
+      issuePlayerCommand("pause");
+    } else if (shouldResume) {
       issuePlayerCommand("play");
     } else if (shouldRestartVideo) {
       issuePlayerCommand("restart");
@@ -2291,9 +2370,9 @@ function App() {
     loggedCompletedSessionRef.current = null;
     setRecentUnlockedAchievements([]);
 
-    markSongAsPlayed(selectedSong);
+    if (!fallback) markSongAsPlayed(selectedSong);
 
-    const queuedSong = queueNextGeneratedSong(selectedSong);
+    const queuedSong = fallback ? null : queueNextGeneratedSong(selectedSong);
     if (queuedSong) {
       trackEvent("song_auto_queued", { trigger: "start_brushing" });
     }
@@ -2377,7 +2456,7 @@ function App() {
 
   function restartBrushing() {
     const totalSeconds = sessionTotalSeconds;
-    const remainingSongSeconds = songDurationSeconds > 0 ? Math.max(0, songDurationSeconds - playbackSeconds) : null;
+    const remainingSongSeconds = !metronomeReasonRef.current && songDurationSeconds > 0 ? Math.max(0, songDurationSeconds - playbackSeconds) : null;
     const startDelaySeconds = rotatingStartEnabled ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS;
     const needsSongRestart = remainingSongSeconds !== null && remainingSongSeconds < totalSeconds + startDelaySeconds;
     const confirmMessage = needsSongRestart
@@ -2387,7 +2466,7 @@ function App() {
       : t("brushing.resetConfirm");
     const resetBrushOnly = typeof window === "undefined" ? true : window.confirm(confirmMessage);
 
-    if (!resetBrushOnly) {
+    if (!resetBrushOnly && !metronomeReasonRef.current) {
       issuePlayerCommand("reset");
       setPlaybackSeconds(0);
       lastPlaybackTickRef.current = 0;
@@ -2438,6 +2517,7 @@ function App() {
       queuedSongRef.current = null;
       setQueuedSongPreview(null);
     }
+    selectMetronome(null);
     setWorkflowStep(nextStep);
   }
 
@@ -2525,7 +2605,8 @@ function App() {
 
     if (brushingPhase === "complete") {
       const totalSeconds = sessionTotalSeconds;
-      issuePlayerCommand("reset");
+      issuePlayerCommand(metronomeReasonRef.current ? "pause" : "reset");
+      setMetronomeNoticeOpen(false);
       setPlaybackSeconds(0);
       lastPlaybackTickRef.current = 0;
       setBrushingMusicElapsedSeconds(0);
@@ -2605,6 +2686,7 @@ function App() {
   }
 
   function handleSongEnded(finalSeconds) {
+    if (metronomeReasonRef.current) return false;
     if (brushingPhase !== "running" && brushingPhase !== "countdown" && brushingPhase !== "awaitingPlayback") {
       return false;
     }
@@ -2845,6 +2927,19 @@ function App() {
       {migrationNotice?.kind === "bootstrapped-household" && !error && <p className="info-banner">{t("app.migration.bootstrappedHousehold")}</p>}
       {migrationNotice?.kind === "migration-failed" && !error && <p className="error-banner">{t("app.migration.failedLegacyStorage")}</p>}
 
+      {networkOffline && !metronomeReason && (
+        <p className="info-banner" role="status">{t("offline.networkNotice", { defaultValue: "Internet connection unavailable. This may be due to a power outage or network interruption. Open Flossing or Brushing to continue with a local metronome." })}</p>
+      )}
+      {metronomeNoticeOpen && metronomeReason && isGuideStep && (
+        <section className="info-banner" role="alert" aria-label={t("offline.title", { defaultValue: "Metronome mode" })}>
+          <strong>{t("offline.title", { defaultValue: "Metronome mode" })}</strong>
+          <p>{metronomeReason === "no-video"
+            ? t("offline.noVideo", { defaultValue: "No playable video is selected. Brush Beats will use a local metronome so you can continue your routine." })
+            : t("offline.fallback", { defaultValue: "Internet connection or video playback unavailable. This may be due to a power outage or network interruption. Brush Beats is switching to a metronome so you can continue your routine." })}</p>
+          <p>{t("offline.sessionNote", { defaultValue: "Your progress is preserved. The metronome will continue for this routine even if internet returns." })}</p>
+          <button type="button" className="action-btn secondary" onClick={() => setMetronomeNoticeOpen(false)}>{t("offline.continue", { defaultValue: "Continue" })}</button>
+        </section>
+      )}
       {backendStatus && !error && <p className="info-banner">{backendStatus}</p>}
       {error && <p className="error-banner">{error}</p>}
 
@@ -3037,10 +3132,8 @@ function App() {
             {selectedSong && (
               <>
                 <p className="brush-selected-song">{t("brushing.selectedSong", { title: selectedSong.title, artist: selectedSong.artist })}</p>
-                {!parsePlayerVideoId(playerData) && (
-                  <p className="error-banner" role="alert">
-                    {playerData?.playbackWarning || "No playable YouTube video is ready. Return to Music and queue a song."}
-                  </p>
+                {!parsePlayerVideoId(playerData) && !metronomeReason && (
+                  <p className="info-banner">{t("offline.noVideoHint", { defaultValue: "No playable video is ready. You can still start with the local metronome." })}</p>
                 )}
 
               </>
@@ -3067,6 +3160,9 @@ function App() {
             compactMobileFrame={device.isMobile && isGuideStep}
             showRestoredSessionBadge={device.isMobile && autoRestoredBrushView}
             playbackCommand={playerCommand}
+            metronomeActive={Boolean(metronomeReason)}
+            metronomeBpm={selectedBrushBpm}
+            onPlaybackUnavailable={handlePlaybackUnavailable}
             onPlaybackTick={handlePlaybackTick}
             onPlaybackDurationChange={handlePlaybackDurationChange}
             onSongEnded={handleSongEnded}

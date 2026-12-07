@@ -12,6 +12,9 @@ function Player({
   showRestoredSessionBadge = false,
   autoplayToken,
   playbackCommand,
+  metronomeActive = false,
+  metronomeBpm = 120,
+  onPlaybackUnavailable,
   onPlaybackTick,
   onPlaybackDurationChange,
   onSongEnded,
@@ -27,6 +30,10 @@ function Player({
   const onPlaybackTickRef = useRef(onPlaybackTick);
   const onPlaybackDurationChangeRef = useRef(onPlaybackDurationChange);
   const onSongEndedRef = useRef(onSongEnded);
+  const metronomeActiveRef = useRef(metronomeActive);
+  metronomeActiveRef.current = metronomeActive;
+  const onPlaybackUnavailableRef = useRef(onPlaybackUnavailable);
+  onPlaybackUnavailableRef.current = onPlaybackUnavailable;
   const [apiReady, setApiReady] = useState(Boolean(window.YT?.Player));
   const [playerError, setPlayerError] = useState("");
   const videoId = useMemo(() => parsePlayerVideoId(playerData), [playerData]);
@@ -56,6 +63,7 @@ function Player({
       tickTimerRef.current = null;
     }
     tickTimerRef.current = window.setInterval(() => {
+      if (metronomeActiveRef.current) return;
       const seconds = playerRef.current?.getCurrentTime?.() ?? 0;
       onPlaybackTickRef.current?.(seconds);
     }, 250);
@@ -80,6 +88,8 @@ function Player({
     if (!command || !playerRef.current) {
       return false;
     }
+
+    if (metronomeActiveRef.current && command.type !== "pause") return true;
 
     if (command.type === "play") {
       playerRef.current.playVideo?.();
@@ -121,13 +131,21 @@ function Player({
       return;
     }
 
-    const existingScript = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
-
-    if (!existingScript) {
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      document.body.appendChild(script);
-    }
+    const ensureScript = () => {
+      if (window.YT?.Player) {
+        setApiReady(true);
+        return;
+      }
+      const existingScript = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+      if (!existingScript && navigator.onLine !== false) {
+        const script = document.createElement("script");
+        script.src = "https://www.youtube.com/iframe_api";
+        script.addEventListener("error", () => script.remove(), { once: true });
+        document.body.appendChild(script);
+      }
+    };
+    ensureScript();
+    window.addEventListener("online", ensureScript);
 
     const previous = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
@@ -139,6 +157,7 @@ function Player({
 
     return () => {
       window.onYouTubeIframeAPIReady = previous;
+      window.removeEventListener("online", ensureScript);
     };
   }, []);
 
@@ -177,8 +196,14 @@ function Player({
           stopTickTimer();
           setPlayerError(t("player.noEmbed", { title: selectedSong?.title || "" }));
           console.error("YouTube player error", event?.data, { videoId });
+          onPlaybackUnavailableRef.current?.();
         },
         onStateChange: (event) => {
+          if (metronomeActiveRef.current) {
+            stopTickTimer();
+            if (event.data === window.YT?.PlayerState?.PLAYING) playerRef.current?.pauseVideo?.();
+            return;
+          }
           if (event.data === window.YT?.PlayerState?.PLAYING) {
             startTickTimer();
           }
@@ -231,7 +256,7 @@ function Player({
   }, [videoId, stopTickTimer, selectedSong?.title, t]);
 
   useEffect(() => {
-    if (!autoplayToken || !playerRef.current) {
+    if (!autoplayToken || !playerRef.current || metronomeActiveRef.current) {
       return;
     }
 
@@ -260,15 +285,16 @@ function Player({
 
       {loading && <p>{t("player.matchingYoutube")}</p>}
 
-      {!loading && !selectedSong && <p>{t("player.selectSong")}</p>}
+      {metronomeActive && <p className="player-status" role="status">{t("offline.activeBpm", { bpm: Math.round(metronomeBpm), defaultValue: "Local metronome · {{bpm}} BPM" })}</p>}
+      {!loading && !selectedSong && !metronomeActive && <p>{t("offline.noVideoHint", { defaultValue: "No playable video is ready. You can still start with the local metronome." })}</p>}
 
-      {!loading && selectedSong && !videoId && (
+      {!metronomeActive && !loading && selectedSong && !videoId && (
         <p>{t("player.noEmbed", { title: selectedSong.title })}</p>
       )}
 
-      {!loading && playerError && <p>{playerError}</p>}
+      {!metronomeActive && !loading && playerError && <p>{playerError}</p>}
 
-      {brushingPhase === "running" && (
+      {!metronomeActive && brushingPhase === "running" && (
         <p className="player-status">{t("player.runningStatus")}</p>
       )}
 
@@ -299,9 +325,9 @@ function Player({
               </div>
             )}
           </div>
-          {children}
         </>
       )}
+      {children}
     </section>
   );
 }
