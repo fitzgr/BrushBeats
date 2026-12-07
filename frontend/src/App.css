@@ -4885,20 +4885,39 @@ select {
 }
 
 
-/* Three optional controls fit on one line when space allows and wrap on narrow phones. */
-.mobile-rotate-start-row {
-  flex-wrap: wrap;
-  row-gap: 0.35rem;
+/* Keep all four guide controls on a single line. On exceptionally narrow
+   screens allow horizontal scrolling rather than hiding or wrapping controls. */
+.mobile-rotate-start-row,
+.guide-session-actions {
+  flex-wrap: nowrap;
+  gap: clamp(2px, 1vw, 8px);
+  justify-content: space-between;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
-.mobile-rotate-start-row .guide-rotate-start-copy,
-.mobile-rotate-start-row .brain-challenge-copy,
-.mobile-rotate-start-row .brain-challenge-info-link {
+.mobile-rotate-start-row .brush-start-rotation-toggle-row,
+.guide-session-actions .brush-start-rotation-toggle-row {
+  flex: 0 0 auto;
   white-space: nowrap;
+  gap: 3px;
+  font-size: clamp(0.65rem, 2.65vw, 0.82rem);
+  min-height: 28px;
 }
 
-.mobile-rotate-start-row .brain-challenge-copy {
-  flex-shrink: 0;
+.mobile-rotate-start-row .brain-challenge-info-link,
+.guide-session-actions .brain-challenge-info-link {
+  white-space: nowrap;
+  min-height: 28px;
+}
+
+.mobile-rotate-start-row .brush-start-rotation-toggle-row input[type="checkbox"],
+.guide-session-actions .brush-start-rotation-toggle-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
 }
 
 
