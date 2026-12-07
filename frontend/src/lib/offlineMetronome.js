@@ -8,12 +8,26 @@ export function shouldWatchPlayback(phase){return ["awaitingPlayback","countdown
 
 export const PLAYBACK_STALL_MS = 8000;
 
+// Audio and visual cues share one monotonic beat origin.
+export function getMetronomeBeatPhase(now, origin, periodMs) {
+  if (origin === null || now < origin || !(periodMs > 0)) return null;
+  return ((now - origin) % periodMs) / periodMs;
+}
+
+export function getMetronomeOrbPosition(activeJaw, offsetForCue = false) {
+  return { x: offsetForCue ? 252 : 180, y: activeJaw === "bottom" ? 125 : 295 };
+}
+
 // Generated tones only; no media downloads or external requests.
 export function createLocalMetronome(browser = window) {
   let context = null;
   let interval = null;
   let scheduled = new Set();
-  let nextBeat = 0;
+  let beatOrigin = null;
+  let periodMs = 500;
+  let nextBeatIndex = 0;
+  const now = () => browser.performance.now();
+  const getBeatPhase = () => getMetronomeBeatPhase(now(), beatOrigin, periodMs);
 
   function unlock() {
     try {
@@ -29,6 +43,7 @@ export function createLocalMetronome(browser = window) {
   function stop() {
     if (interval !== null) browser.clearInterval(interval);
     interval = null;
+    beatOrigin = null;
     for (const oscillator of scheduled) {
       try { oscillator.stop(); } catch { /* already ended */ }
     }
@@ -37,13 +52,18 @@ export function createLocalMetronome(browser = window) {
 
   function start(value) {
     stop();
+    periodMs = 60000 / normalizeMetronomeBpm(value);
+    beatOrigin = now() + 25;
+    nextBeatIndex = 0;
+    // Keep the visual clock running even when Web Audio is unavailable.
     if (!context || context.state === "closed") return;
-    const period = 60 / normalizeMetronomeBpm(value);
-    nextBeat = context.currentTime + 0.025;
     function schedule() {
       if (context.state !== "running") return;
-      if (nextBeat < context.currentTime) nextBeat = context.currentTime + 0.025;
-      while (nextBeat < context.currentTime + 0.1) {
+      const wallTime = now();
+      const audioTime = context.currentTime;
+      nextBeatIndex = Math.max(nextBeatIndex, Math.ceil((wallTime - beatOrigin) / periodMs));
+      while (beatOrigin + nextBeatIndex * periodMs < wallTime + 100) {
+        const nextBeat = audioTime + Math.max(0, (beatOrigin + nextBeatIndex * periodMs - wallTime) / 1000);
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         oscillator.type = "sine";
@@ -61,7 +81,7 @@ export function createLocalMetronome(browser = window) {
         };
         oscillator.start(nextBeat);
         oscillator.stop(nextBeat + 0.06);
-        nextBeat += period;
+        nextBeatIndex += 1;
       }
     }
     schedule();
@@ -74,5 +94,5 @@ export function createLocalMetronome(browser = window) {
     context = null;
   }
 
-  return { unlock, start, stop, close };
+  return { unlock, start, stop, close, getBeatPhase };
 }

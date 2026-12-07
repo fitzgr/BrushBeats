@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMetronomeBpm, chooseMetronomeReason, advanceLocalClock, shouldWatchPlayback } from "./offlineMetronome.js";
+import { normalizeMetronomeBpm, chooseMetronomeReason, advanceLocalClock, shouldWatchPlayback, createLocalMetronome, getMetronomeBeatPhase, getMetronomeOrbPosition } from "./offlineMetronome.js";
 
 test("fallback detects offline browser and stalled/unavailable playback even on Wi-Fi", () => {
   assert.equal(chooseMetronomeReason({ online: false, hasVideo: true }), "offline");
@@ -20,4 +20,55 @@ test("metronome uses selected BPM and watches only active guide phases", () => {
   assert.equal(normalizeMetronomeBpm(Infinity), 120);
   for (const phase of ["awaitingPlayback", "countdown", "running"]) assert.equal(shouldWatchPlayback(phase), true);
   for (const phase of ["paused", "idle", "complete"]) assert.equal(shouldWatchPlayback(phase), false);
+});
+
+test("visual beat works without Web Audio and resets on stop", () => {
+  let time = 1000;
+  const metronome = createLocalMetronome({ performance: { now: () => time } });
+  metronome.unlock();
+  metronome.start(120);
+  assert.equal(metronome.getBeatPhase(), null);
+  time = 1025;
+  assert.equal(metronome.getBeatPhase(), 0);
+  time = 1275;
+  assert.equal(metronome.getBeatPhase(), 0.5);
+  time = 1525;
+  assert.equal(metronome.getBeatPhase(), 0);
+  metronome.stop();
+  assert.equal(metronome.getBeatPhase(), null);
+  metronome.start(100);
+  time = 1850;
+  assert.equal(metronome.getBeatPhase(), 0.5);
+  assert.equal(getMetronomeBeatPhase(10, null, 500), null);
+});
+
+test("audio scheduling and visual pulse share beat origin", () => {
+  let time = 1000;
+  let schedule;
+  const starts = [];
+  class AudioContext {
+    state = "running";
+    get currentTime() { return time / 1000; }
+    destination = {};
+    createOscillator() { return { frequency: {}, connect() {}, disconnect() {}, start(at) { starts.push(at); }, stop() {} }; }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+  }
+  const metronome = createLocalMetronome({ performance: { now: () => time }, AudioContext, setInterval(fn) { schedule = fn; return 1; }, clearInterval() {} });
+  metronome.unlock();
+  metronome.start(120);
+  assert.ok(Math.abs(starts[0] - 1.025) < 0.000001);
+  time = 1025;
+  assert.equal(metronome.getBeatPhase(), 0);
+  time = 1450;
+  schedule();
+  assert.ok(Math.abs(starts[1] - 1.525) < 0.000001);
+  time = 1525;
+  assert.equal(metronome.getBeatPhase(), 0);
+  metronome.stop();
+});
+
+test("visual cue follows opposite jaw and makes room for positioning cues", () => {
+  assert.deepEqual(getMetronomeOrbPosition("bottom"), { x: 180, y: 125 });
+  assert.deepEqual(getMetronomeOrbPosition("top"), { x: 180, y: 295 });
+  assert.deepEqual(getMetronomeOrbPosition("top", true), { x: 252, y: 295 });
 });

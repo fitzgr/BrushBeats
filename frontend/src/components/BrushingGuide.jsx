@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { getBrushTechniqueTips } from "../lib/reinforcementMessages";
 import { buildSegments, buildFlossingSegments, buildBrushingSessionTimeline, getActiveTimelineEntry, DEFAULT_FLOSS_EDGE_SECONDS } from "../lib/brushingTimeline";
 import { getActiveToothPulseMs } from "../lib/brushingPulse";
+import { getMetronomeOrbPosition, normalizeMetronomeBpm } from "../lib/offlineMetronome";
 import { buildFocusSurfaceModeMapFromSelector } from "../lib/focusModes";
 import { getToothSurfaceVisualState } from "../lib/brushingSurfaceState";
 
@@ -573,7 +574,39 @@ function RowCelebrationCascade({ celebration, reducedMotion, lowPerformanceMode 
   return <canvas className={`row-celebration-cascade${celebration ? " active" : ""}`} ref={canvasRef} aria-hidden="true" />;
 }
 
-function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
+// Update only the orb on animation frames, not the entire tooth map.
+function MetronomeOrb({ activeJaw, offsetForCue, running, reducedMotion, bpm, readBeatPhase, label }) {
+  const pulseRef = useRef(null);
+  const position = getMetronomeOrbPosition(activeJaw, offsetForCue);
+  useEffect(() => {
+    const pulse = pulseRef.current;
+    if (!pulse) return;
+    let frame;
+    const paint = () => {
+      const phase = running ? readBeatPhase?.() : null;
+      const strength = phase == null ? 0 : Math.pow(1 - phase, 3);
+      pulse.setAttribute("r", String(20 + (reducedMotion ? 0 : 8 * strength)));
+      pulse.setAttribute("stroke-width", String(2 + 2 * strength));
+      pulse.setAttribute("stroke-opacity", String(0.55 + 0.25 * strength));
+      if (running) frame = window.requestAnimationFrame(paint);
+    };
+    paint();
+    return () => { if (frame !== undefined) window.cancelAnimationFrame(frame); };
+  }, [running, reducedMotion, readBeatPhase]);
+
+  return (
+    <g transform={`translate(${position.x} ${position.y})`} pointerEvents="none" aria-hidden="true">
+      <circle r="30" fill="#b9e6ef" fillOpacity=".24" />
+      <circle ref={pulseRef} r="20" fill="none" stroke="#247b9d" strokeWidth="2" strokeOpacity=".55" />
+      <circle r="15" fill="#4aaac5" />
+      <circle r="8" cx="-4" cy="-5" fill="#c4eff4" fillOpacity=".62" />
+      <text y="43" textAnchor="middle" fontSize="10" fontWeight="700" fill="#174e69">{label}</text>
+      <text y="55" textAnchor="middle" fontSize="10" fontWeight="600" fill="#174e69">{bpm} BPM</text>
+    </g>
+  );
+}
+
+function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, metronomeActive = false, readMetronomeBeatPhase, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
   const resetHoldTimerRef = useRef(null);
   const resetHoldTriggeredRef = useRef(false);
   const RESET_HOLD_MS = 700;
@@ -1560,7 +1593,18 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, isM
           {topPoints.map((point, index) => renderTooth(point, "top", topToothChart[index], index))}
 
           {bottomPoints.map((point, index) => renderTooth(point, "bottom", bottomToothChart[index], index))}
-          {activeFocusBadgePoint && renderExtraCareBadge(activeFocusBadgePoint, activeFocusMode)}
+          {metronomeActive && ["running", "paused", "countdown"].includes(brushingPhase) && (
+             <MetronomeOrb
+               activeJaw={activeToothEntry?.jaw || activeEntry?.toJaw || effectiveOrientationJaw || segments[0]?.jaw || "top"}
+               offsetForCue={showExtendPositionCue || brushingPhase === "countdown"}
+               running={brushingPhase !== "paused"}
+               reducedMotion={reducedMotion}
+               bpm={normalizeMetronomeBpm(guideBpm)}
+               readBeatPhase={readMetronomeBeatPhase}
+               label={brushingPhase === "paused" ? t("offline.metronomePaused", { defaultValue: "Paused" }) : t("offline.metronomeLabel", { defaultValue: "Metronome" })}
+             />
+           )}
+           {activeFocusBadgePoint && renderExtraCareBadge(activeFocusBadgePoint, activeFocusMode)}
           {showExtendPositionCue && extendCuePoint && (
             <g className="countdown-start-indicator" aria-label={extendCueLabel}>
               <line x1={mapCenter.x} y1={mapCenter.y} x2={extendCuePoint.x} y2={extendCuePoint.y} className="countdown-start-guide" />

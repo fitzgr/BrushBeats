@@ -2128,6 +2128,7 @@ function App() {
     if (isGuideStep && appView === "brush" && metronomeReason && brushingPhase === "awaitingPlayback") beginLocalCountdown();
   }, [isGuideStep, appView, metronomeReason, brushingPhase]);
 
+  const readMetronomeBeatPhase = useCallback(() => localMetronomeRef.current?.getBeatPhase() ?? null, []);
   const localBeatPlaying = Boolean(metronomeReason && isGuideStep && appView === "brush" && shouldWatchPlayback(brushingPhase));
   useEffect(() => {
     if (!localBeatPlaying) return;
@@ -3220,6 +3221,8 @@ function App() {
                 </p>
               )}
               <BrushingGuide
+                metronomeActive={Boolean(metronomeReason)}
+                readMetronomeBeatPhase={readMetronomeBeatPhase}
                 key={`guide-embedded-${workflowStep}-${device.isMobile ? "mobile" : "desktop"}-${values.top}-${values.bottom}-${brushDurationSeconds}`}
                 bpmData={bpmData}
                 isFlossing={isFlossing}
