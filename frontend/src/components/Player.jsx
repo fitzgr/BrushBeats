@@ -24,6 +24,7 @@ function Player({
   const { t } = useTranslation();
   const hostRef = useRef(null);
   const playerRef = useRef(null);
+  const playerReadyRef = useRef(false);
   const brushingPhaseRef = useRef(brushingPhase);
   brushingPhaseRef.current = brushingPhase;
   const tickTimerRef = useRef(null);
@@ -71,6 +72,7 @@ function Player({
   }, []);
 
   const destroyPlayer = useCallback(() => {
+    playerReadyRef.current = false;
     if (!playerRef.current) {
       return;
     }
@@ -86,7 +88,7 @@ function Player({
   }, []);
 
   const applyPlayerCommand = useCallback((command) => {
-    if (!command || !playerRef.current) {
+    if (!command || !playerRef.current || !playerReadyRef.current) {
       return false;
     }
 
@@ -192,6 +194,7 @@ function Player({
       },
       events: {
         onReady: () => {
+          playerReadyRef.current = true;
           onPlaybackDurationChangeRef.current?.(playerRef.current?.getDuration?.() ?? 0);
           onPlaybackTickRef.current?.(playerRef.current?.getCurrentTime?.() ?? 0);
           if (pendingCommandRef.current) {
@@ -249,7 +252,7 @@ function Player({
   }, [apiReady, applyPlayerCommand, destroyPlayer, selectedSong?.title, startTickTimer, stopTickTimer, t, videoId]);
 
   useEffect(() => {
-    if (!playerRef.current || !videoId) {
+    if (!playerRef.current || !playerReadyRef.current || !videoId) {
       return;
     }
 
