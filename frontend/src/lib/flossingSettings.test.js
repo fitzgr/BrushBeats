@@ -25,3 +25,13 @@ test("legacy half-second timing preferences migrate to the nearest whole second"
     flossFocusAdjustmentSeconds: 3
   });
 });
+
+
+test("first-use pace is four seconds and every saved pace is preserved", () => {
+  assert.equal(normalizeFlossingSettings().flossSecondsPerEdge, 4);
+  assert.equal(normalizeFlossingSettings({ flossSecondsPerEdge: null }).flossSecondsPerEdge, 4);
+  for (const seconds of [2, 3, 4, 5, 6]) {
+    const saved = JSON.parse(JSON.stringify(normalizeFlossingSettings({ flossSecondsPerEdge: seconds })));
+    assert.equal(normalizeFlossingSettings(saved).flossSecondsPerEdge, seconds);
+  }
+});

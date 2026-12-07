@@ -1,4 +1,4 @@
-export const DEFAULT_FLOSS_EDGE_SECONDS = 3;
+export const DEFAULT_FLOSS_EDGE_SECONDS = 4;
 export const DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS = 2;
 
 export function normalizeFlossFocusAdjustmentSeconds(value) {

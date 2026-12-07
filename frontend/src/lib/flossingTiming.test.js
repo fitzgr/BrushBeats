@@ -37,8 +37,9 @@ test("focus adjustment adds time only to the selected tooth edges", () => {
 });
 
 test("whole-second slider values retain their existing supported ranges and defaults", () => {
-  assert.equal(normalizeFlossEdgeSeconds(undefined),3);
-  assert.equal(normalizeFlossEdgeSeconds(null),3);
+  assert.equal(normalizeFlossEdgeSeconds(undefined),4);
+  assert.equal(normalizeFlossEdgeSeconds(null),4);
+  assert.equal(normalizeFlossEdgeSeconds(3),3);
   assert.equal(normalizeFlossEdgeSeconds(4.26),4);
   assert.equal(normalizeFlossEdgeSeconds(2.5),3);
   assert.equal(normalizeFlossEdgeSeconds(100),6);

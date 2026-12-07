@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { estimateFlossingBaseSeconds } from "../lib/brushingTimeline";
+import { estimateFlossingBaseSeconds, DEFAULT_FLOSS_EDGE_SECONDS } from "../lib/brushingTimeline";
 import { FLOSSING_SLIDERS, formatFlossingSliderValue, getFlossingSliderMarks, getFlossingSliderPosition } from "../lib/flossingSliderConfig";
 
 function BPMCalculator({
@@ -19,7 +19,7 @@ function BPMCalculator({
   routineReminderSettings,
   bpmData,
   brushDurationSeconds,
-  flossSecondsPerEdge = 3,
+  flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS,
   flossFocusAdjustmentSeconds = 2,
   onFlossFocusAdjustmentSecondsChange,
   onFlossSecondsPerEdgeChange,
@@ -276,6 +276,9 @@ function BPMCalculator({
                   </button>
                 ))}
               </div>
+              {setting.id === "floss-edge" && (
+                <span className="floss-slider-help">{t("settings.flossSuggestedPace", { defaultValue: "Brush Beats suggested pace: {{seconds}} seconds per tooth edge. Choose a comfortable pace.", seconds: DEFAULT_FLOSS_EDGE_SECONDS })}</span>
+              )}
               {setting.id === "floss-focus" && (
                 <span className="floss-slider-help">Additional time applies only to the selected tooth edges marked as Focus Areas.</span>
               )}
