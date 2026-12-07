@@ -2931,12 +2931,27 @@ function App() {
         <p className="info-banner" role="status">{t("offline.networkNotice", { defaultValue: "Internet connection unavailable. This may be due to a power outage or network interruption. Open Flossing or Brushing to continue with a local metronome." })}</p>
       )}
       {metronomeNoticeOpen && metronomeReason && isGuideStep && (
-        <section className="info-banner" role="alert" aria-label={t("offline.title", { defaultValue: "Metronome mode" })}>
-          <strong>{t("offline.title", { defaultValue: "Metronome mode" })}</strong>
-          <p>{metronomeReason === "no-video"
-            ? t("offline.noVideo", { defaultValue: "No playable video is selected. Brush Beats will use a local metronome so you can continue your routine." })
-            : t("offline.fallback", { defaultValue: "Internet connection or video playback unavailable. This may be due to a power outage or network interruption. Brush Beats is switching to a metronome so you can continue your routine." })}</p>
-          <p>{t("offline.sessionNote", { defaultValue: "Your progress is preserved. The metronome will continue for this routine even if internet returns." })}</p>
+        <section
+          className="info-banner"
+          role="region"
+          aria-labelledby="metronome-notice-title"
+          style={{
+            position: "fixed", top: "calc(env(safe-area-inset-top, 0px) + 0.75rem)",
+            left: "50%", transform: "translateX(-50%)", zIndex: 9500,
+            width: "min(30rem, calc(100% - 1.5rem))", boxSizing: "border-box",
+            maxHeight: "calc(100dvh - 1.5rem)", overflowY: "auto",
+            margin: 0, padding: "1rem", borderRadius: "1rem",
+            background: "#fff4d6", color: "#392b0b", border: "2px solid #b87916",
+            boxShadow: "0 8px 28px rgba(0,0,0,.35)", textAlign: "left"
+          }}
+        >
+          <div role="alert">
+            <h2 id="metronome-notice-title" style={{ margin: "0 0 .4rem", fontSize: "1.2rem", color: "inherit" }}>{t("offline.title", { defaultValue: "Metronome mode" })}</h2>
+            <p style={{ margin: "0 0 .5rem" }}>{metronomeReason === "no-video"
+              ? t("offline.noVideo", { defaultValue: "No playable video is selected. Brush Beats will use a local metronome so you can continue your routine." })
+              : t("offline.fallback", { defaultValue: "Internet connection or video playback unavailable. This may be due to a power outage or network interruption. Brush Beats is switching to a metronome so you can continue your routine." })}</p>
+            <p style={{ margin: "0 0 .75rem" }}>{t("offline.sessionNote", { defaultValue: "Your progress is preserved. The metronome will continue for this routine even if internet returns." })}</p>
+          </div>
           <button type="button" className="action-btn secondary" onClick={() => setMetronomeNoticeOpen(false)}>{t("offline.continue", { defaultValue: "Continue" })}</button>
         </section>
       )}
