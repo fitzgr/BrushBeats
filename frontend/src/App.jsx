@@ -315,6 +315,7 @@ function App() {
   const [networkOffline, setNetworkOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   const [metronomeReason, setMetronomeReason] = useState(null);
   const [offlineModeEnabled, setOfflineModeEnabled] = useState(false);
+  const [metronomeSoundEnabled, setMetronomeSoundEnabled] = useState(true);
   const [offlineModeInfoOpen, setOfflineModeInfoOpen] = useState(false);
   const [metronomeNoticeOpen, setMetronomeNoticeOpen] = useState(false);
   const metronomeReasonRef = useRef(null);
@@ -2098,6 +2099,13 @@ function App() {
   const offlineModeChecked = offlineModeEnabled || Boolean(metronomeReason);
   const offlineModeLocked = ["running", "paused", "countdown", "awaitingPlayback"].includes(brushingPhase);
 
+  function handleMetronomeSoundChange(checked) {
+    setMetronomeSoundEnabled(checked);
+    const metronome = localMetronomeRef.current;
+    if (checked) metronome?.unlock();
+    metronome?.setSoundEnabled(checked);
+  }
+
   function handleOfflineModeChange(checked) {
     if (offlineModeLocked) return;
     setOfflineModeEnabled(checked);
@@ -2333,7 +2341,8 @@ function App() {
     if (!shouldResume || fallback !== metronomeReasonRef.current) selectMetronome(fallback);
     // Unlock local audio from the same user gesture, even when video starts normally.
     localMetronomeRef.current ||= createLocalMetronome();
-    localMetronomeRef.current.unlock();
+    localMetronomeRef.current.setSoundEnabled(metronomeSoundEnabled);
+    if (metronomeSoundEnabled) localMetronomeRef.current.unlock();
     lastVideoAdvanceRef.current = performance.now();
 
     if (shouldResume) {
@@ -3043,10 +3052,15 @@ function App() {
         <div className="brain-challenge-backdrop" role="presentation" onClick={() => setOfflineModeInfoOpen(false)}>
           <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="offline-mode-info-title" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (event.key === "Escape") setOfflineModeInfoOpen(false); }}>
             <button type="button" className="brain-challenge-close" autoFocus aria-label="Close" onClick={() => setOfflineModeInfoOpen(false)}>×</button>
-            <h3 id="offline-mode-info-title">{t("offline.modeTitle", { defaultValue: "Offline Mode" })}</h3>
+            <h3 id="offline-mode-info-title">{t("offline.silentModeTitle", { defaultValue: "Offline / Silent Mode" })}</h3>
             <p>{t("offline.modeIntro", { defaultValue: "Keep brushing and flossing to your rhythm without streaming a music video. Brush Beats uses a locally generated metronome and a synchronized visual pulse at your current BPM." })}</p>
-            <p>{t("offline.modeExamples", { defaultValue: "Use it during power outages, camping, travel, poor internet connections, or whenever you want a quieter routine without music. Mute your device if you prefer to follow just the visual pulse." })}</p>
+            <p>{t("offline.modeExamples", { defaultValue: "Use it during power outages, camping, travel, poor internet connections, or whenever you want a quieter routine without music. Turn off sound below to follow just the visual pulse." })}</p>
             <p>{t("offline.modeBehavior", { defaultValue: "Check the box to use the metronome even when internet is available. Brush Beats also checks it automatically if playback fails. Your routine continues at the same pace; you can change the setting between routines. Uncheck it to return to video when available." })}</p>
+            <label className="brush-start-rotation-toggle-row">
+              <input type="checkbox" checked={metronomeSoundEnabled} onChange={(event) => handleMetronomeSoundChange(event.target.checked)} />
+              {t("offline.soundEnabled", { defaultValue: "Play metronome sound" })}
+            </label>
+            <p>{t("offline.soundHelp", { defaultValue: "Turn sound off for silent brushing or flossing. The visual pulse and timing continue unchanged, and the completion chime is muted too." })}</p>
             <p>{t("offline.modeLimit", { defaultValue: "Keep Brush Beats open before losing internet. Opening the website from scratch offline is not yet supported." })}</p>
           </section>
         </div>
@@ -3231,8 +3245,8 @@ function App() {
                     <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setExtendInfoOpen(true); }}>Extend</button>
                   </label>
                   <label className="brush-start-rotation-toggle-row brain-challenge-copy">
-                    <input type="checkbox" aria-label={t("offline.modeTitle", { defaultValue: "Offline Mode" })} checked={offlineModeChecked} disabled={offlineModeLocked} onChange={(event) => handleOfflineModeChange(event.target.checked)} />
-                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setOfflineModeInfoOpen(true); }}>{t("offline.modeTitle", { defaultValue: "Offline Mode" })}</button>
+                    <input type="checkbox" aria-label={t("offline.silentModeTitle", { defaultValue: "Offline / Silent Mode" })} checked={offlineModeChecked} disabled={offlineModeLocked} onChange={(event) => handleOfflineModeChange(event.target.checked)} />
+                    <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setOfflineModeInfoOpen(true); }}>{t("offline.silentModeShort", { defaultValue: "Offline / Silent" })}</button>
                   </label>
                   <label className="brush-start-rotation-toggle-row brain-challenge-copy">
                     <input
@@ -3271,6 +3285,7 @@ function App() {
                 onExtendEnabledChange={setExtendEnabled}
                 onExtendInfoClick={() => setExtendInfoOpen(true)}
                 offlineModeChecked={offlineModeChecked}
+                silentMode={offlineModeChecked && !metronomeSoundEnabled}
                 offlineModeLocked={offlineModeLocked}
                 onOfflineModeChange={handleOfflineModeChange}
                 onOfflineModeInfoClick={() => setOfflineModeInfoOpen(true)}

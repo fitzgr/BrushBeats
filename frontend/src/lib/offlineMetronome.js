@@ -23,6 +23,7 @@ export function createLocalMetronome(browser = window) {
   let context = null;
   let interval = null;
   let scheduled = new Set();
+  let soundEnabled = true;
   let beatOrigin = null;
   let periodMs = 500;
   let nextBeatIndex = 0;
@@ -40,14 +41,23 @@ export function createLocalMetronome(browser = window) {
     }
   }
 
-  function stop() {
-    if (interval !== null) browser.clearInterval(interval);
-    interval = null;
-    beatOrigin = null;
+  function cancelScheduledTones() {
     for (const oscillator of scheduled) {
       try { oscillator.stop(); } catch { /* already ended */ }
     }
     scheduled.clear();
+  }
+
+  function setSoundEnabled(enabled) {
+    soundEnabled = Boolean(enabled);
+    if (!soundEnabled) cancelScheduledTones();
+  }
+
+  function stop() {
+    if (interval !== null) browser.clearInterval(interval);
+    interval = null;
+    beatOrigin = null;
+    cancelScheduledTones();
   }
 
   function start(value) {
@@ -56,9 +66,9 @@ export function createLocalMetronome(browser = window) {
     beatOrigin = now() + 25;
     nextBeatIndex = 0;
     // Keep the visual clock running even when Web Audio is unavailable.
-    if (!context || context.state === "closed") return;
+    if (typeof browser.setInterval !== "function") return;
     function schedule() {
-      if (context.state !== "running") return;
+      if (!soundEnabled || !context || context.state !== "running") return;
       const wallTime = now();
       const audioTime = context.currentTime;
       nextBeatIndex = Math.max(nextBeatIndex, Math.ceil((wallTime - beatOrigin) / periodMs));
@@ -94,5 +104,5 @@ export function createLocalMetronome(browser = window) {
     context = null;
   }
 
-  return { unlock, start, stop, close, getBeatPhase };
+  return { unlock, start, stop, close, getBeatPhase, setSoundEnabled };
 }

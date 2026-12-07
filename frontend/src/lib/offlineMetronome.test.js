@@ -79,3 +79,40 @@ test("manual offline mode overrides video availability without changing automati
   assert.equal(chooseMetronomeReason({ online: true, hasVideo: true, manual: false }), null);
   assert.equal(chooseMetronomeReason({ online: false, hasVideo: true, manual: false }), "offline");
 });
+
+test("sound toggle preserves visual clock and cancels scheduled tones", () => {
+  let time = 1000;
+  let tick;
+  const starts = [];
+  const stops = [];
+  class AudioContext {
+    state = "running";
+    get currentTime() { return time / 1000; }
+    destination = {};
+    createOscillator() { return { frequency: {}, connect() {}, disconnect() {}, start(at) { starts.push(at); }, stop(at) { stops.push(at); } }; }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+  }
+  const m = createLocalMetronome({ performance: { now: () => time }, AudioContext, setInterval(fn) { tick = fn; return 1; }, clearInterval() {} });
+  m.unlock();
+  m.start(120);
+  assert.equal(starts.length, 1);
+  m.setSoundEnabled(false);
+  assert.ok(stops.includes(undefined));
+  time = 1275;
+  tick();
+  assert.equal(m.getBeatPhase(), 0.5);
+  assert.equal(starts.length, 1);
+  m.setSoundEnabled(true);
+  time = 1450;
+  tick();
+  assert.equal(starts.length, 2);
+  assert.ok(Math.abs(starts[1] - 1.525) < 0.000001);
+  m.stop();
+  m.setSoundEnabled(false);
+  m.start(120);
+  time = 1725;
+  tick();
+  assert.equal(starts.length, 2);
+  assert.equal(m.getBeatPhase(), 0.5);
+  m.stop();
+});

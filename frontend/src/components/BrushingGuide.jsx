@@ -606,7 +606,7 @@ function MetronomeOrb({ activeJaw, offsetForCue, running, reducedMotion, bpm, re
   );
 }
 
-function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, metronomeActive = false, readMetronomeBeatPhase, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, offlineModeChecked = false, offlineModeLocked = false, onOfflineModeChange, onOfflineModeInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
+function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, metronomeActive = false, readMetronomeBeatPhase, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, offlineModeChecked = false, silentMode = false, offlineModeLocked = false, onOfflineModeChange, onOfflineModeInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
   const resetHoldTimerRef = useRef(null);
   const resetHoldTriggeredRef = useRef(false);
   const RESET_HOLD_MS = 700;
@@ -808,6 +808,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, met
 
     setShowCompletionFlash(true);
 
+    if (silentMode) completionTonePlayedRef.current = true;
     if (!completionTonePlayedRef.current && typeof window !== "undefined") {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
@@ -862,7 +863,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, met
     return () => {
       window.clearTimeout(completionFlashTimer);
     };
-  }, [brushingPhase]);
+  }, [brushingPhase, silentMode]);
 
   useEffect(() => {
     if (!onCueChange) {
@@ -1504,8 +1505,8 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, met
                 <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); onExtendInfoClick?.(); }}>Extend</button>
               </label>
               <label className="brush-start-rotation-toggle-row brain-challenge-copy">
-                <input type="checkbox" aria-label={t("offline.modeTitle", { defaultValue: "Offline Mode" })} checked={offlineModeChecked} disabled={offlineModeLocked} onChange={(event) => onOfflineModeChange?.(event.target.checked)} />
-                <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); onOfflineModeInfoClick?.(); }}>{t("offline.modeTitle", { defaultValue: "Offline Mode" })}</button>
+                <input type="checkbox" aria-label={t("offline.silentModeTitle", { defaultValue: "Offline / Silent Mode" })} checked={offlineModeChecked} disabled={offlineModeLocked} onChange={(event) => onOfflineModeChange?.(event.target.checked)} />
+                <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); onOfflineModeInfoClick?.(); }}>{t("offline.silentModeShort", { defaultValue: "Offline / Silent" })}</button>
               </label>
                <label className="brush-start-rotation-toggle-row brain-challenge-copy">
                  <input
