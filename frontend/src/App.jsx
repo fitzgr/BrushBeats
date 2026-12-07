@@ -2097,7 +2097,7 @@ function App() {
   }
 
   const offlineModeChecked = offlineModeEnabled || Boolean(metronomeReason);
-  const offlineModeLocked = ["running", "paused", "countdown", "awaitingPlayback"].includes(brushingPhase);
+  const offlineModeLocked = ["running", "countdown", "awaitingPlayback"].includes(brushingPhase);
 
   function handleMetronomeSoundChange(checked) {
     setMetronomeSoundEnabled(checked);
@@ -2110,7 +2110,11 @@ function App() {
     if (offlineModeLocked) return;
     setOfflineModeEnabled(checked);
     if (!checked) selectMetronome(null);
-    else issuePlayerCommand("pause");
+    else {
+      // Switch the playback source while paused without resetting the routine.
+      if (brushingPhase === "paused") selectMetronome("manual");
+      issuePlayerCommand("pause");
+    }
   }
 
   function handlePlaybackUnavailable() {
@@ -3055,7 +3059,7 @@ function App() {
             <h3 id="offline-mode-info-title">{t("offline.silentModeTitle", { defaultValue: "Offline / Silent Mode" })}</h3>
             <p>{t("offline.modeIntro", { defaultValue: "Keep brushing and flossing to your rhythm without streaming a music video. Brush Beats uses a locally generated metronome and a synchronized visual pulse at your current BPM." })}</p>
             <p>{t("offline.modeExamples", { defaultValue: "Use it during power outages, camping, travel, poor internet connections, or whenever you want a quieter routine without music. Turn off sound below to follow just the visual pulse." })}</p>
-            <p>{t("offline.modeBehavior", { defaultValue: "Check the box to use the metronome even when internet is available. Brush Beats also checks it automatically if playback fails. Your routine continues at the same pace; you can change the setting between routines. Uncheck it to return to video when available." })}</p>
+            <p>{t("offline.modeBehavior", { defaultValue: "Check the box to use the metronome even when internet is available. Brush Beats also checks it automatically if playback fails. Your routine continues at the same pace; you can change the setting between routines or while paused. Resume to continue with the selected mode. Uncheck it to return to video when available." })}</p>
             <label className="brush-start-rotation-toggle-row">
               <input type="checkbox" checked={metronomeSoundEnabled} onChange={(event) => handleMetronomeSoundChange(event.target.checked)} />
               {t("offline.soundEnabled", { defaultValue: "Play metronome sound" })}
