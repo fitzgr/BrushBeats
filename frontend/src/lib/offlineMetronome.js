@@ -29,6 +29,57 @@ export function getMetronomeOrbPosition(activeJaw, offsetForCue = false) {
   return { x: offsetForCue ? 252 : 180, y: activeJaw === "bottom" ? 125 : 295 };
 }
 
+// Choose a whole number of beats for the normal tooth/edge duration.
+export function deriveOfflineBpm(secondsPerAction, targetBpm) {
+  const seconds = Number(secondsPerAction);
+  const target = normalizeMetronomeBpm(targetBpm);
+  if (!(seconds > 0) || !Number.isFinite(seconds)) return target;
+  const min = Math.max(1, Math.ceil(seconds * 30 / 60));
+  const max = Math.floor(seconds * 300 / 60);
+  if (max < min) return target;
+  const beats = Math.min(max, Math.max(min, Math.round(seconds * target / 60)));
+  return normalizeMetronomeBpm(60 * beats / seconds);
+}
+
+// End the countdown exactly on an accented beat without changing its duration.
+export function getCountdownBeatAnchor(seconds, bpm) {
+  const remaining = Math.max(0, Number(seconds) || 0);
+  const bar = 4 * 60 / normalizeMetronomeBpm(bpm);
+  const routineOrigin = Math.ceil(remaining / bar) * bar;
+  return { routineOrigin, offset: Math.max(0, routineOrigin - remaining) };
+}
+
+// Keep the existing clinical timeline and map its boundaries onto one beat grid.
+// Round cumulative boundaries (rather than each duration) to prevent drift.
+export function buildOfflineBeatGrid(timeline, bpm) {
+  const period = 60 / normalizeMetronomeBpm(bpm);
+  let previousBeat = 0;
+  return timeline.filter(entry => entry.endsAt > entry.startsAt).map(entry => {
+    const nextBeat = Math.max(previousBeat + 1, Math.round(entry.endsAt / period));
+    const mapped = {
+      nominalStart: entry.startsAt, nominalEnd: entry.endsAt,
+      gridStart: previousBeat * period, gridEnd: nextBeat * period
+    };
+    previousBeat = nextBeat;
+    return mapped;
+  });
+}
+
+function mapBeatGrid(grid, seconds, sourceStart, sourceEnd, targetStart, targetEnd) {
+  if (!grid.length) return Math.max(0, seconds);
+  if (seconds <= 0) return 0;
+  const entry = grid.find(item => seconds < item[sourceEnd]);
+  if (!entry) return grid.at(-1)[targetEnd];
+  const fraction = Math.max(0, Math.min(1, (seconds - entry[sourceStart]) / (entry[sourceEnd] - entry[sourceStart])));
+  return entry[targetStart] + fraction * (entry[targetEnd] - entry[targetStart]);
+}
+export function nominalToBeatGrid(grid, seconds) {
+  return mapBeatGrid(grid, seconds, "nominalStart", "nominalEnd", "gridStart", "gridEnd");
+}
+export function beatGridToNominal(grid, seconds) {
+  return mapBeatGrid(grid, seconds, "gridStart", "gridEnd", "nominalStart", "nominalEnd");
+}
+
 // Generated tones only; no media downloads or external requests.
 export function createLocalMetronome(browser = window) {
   let context = null;
@@ -38,9 +89,12 @@ export function createLocalMetronome(browser = window) {
   let beatOrigin = null;
   let periodMs = 500;
   let nextBeatIndex = 0;
+  let resumeAt = null;
+  let resumeOffset = 0;
   const now = () => browser.performance.now();
-  const getBeatState = () => getMetronomeBeatState(now(), beatOrigin, periodMs);
+  const getBeatState = () => resumeAt !== null && now() >= resumeAt ? getMetronomeBeatState(now(), beatOrigin, periodMs) : null;
   const getBeatPhase = () => getBeatState()?.phase ?? null;
+  const getElapsedSeconds = () => beatOrigin === null ? null : Math.max(resumeOffset, (now() - beatOrigin) / 1000);
 
   function unlock() {
     try {
@@ -69,14 +123,18 @@ export function createLocalMetronome(browser = window) {
     if (interval !== null) browser.clearInterval(interval);
     interval = null;
     beatOrigin = null;
+    resumeAt = null;
+    resumeOffset = 0;
     cancelScheduledTones();
   }
 
-  function start(value) {
+  function start(value, offsetSeconds = 0) {
     stop();
     periodMs = 60000 / normalizeMetronomeBpm(value);
-    beatOrigin = now() + 25;
-    nextBeatIndex = 0;
+    resumeOffset = Math.max(0, Number(offsetSeconds) || 0);
+    resumeAt = now() + 25;
+    beatOrigin = resumeAt - resumeOffset * 1000;
+    nextBeatIndex = Math.max(0, Math.ceil((resumeOffset * 1000 - 0.000001) / periodMs));
     // Keep the visual clock running even when Web Audio is unavailable.
     if (typeof browser.setInterval !== "function") return;
     function schedule() {
@@ -117,5 +175,5 @@ export function createLocalMetronome(browser = window) {
     context = null;
   }
 
-  return { unlock, start, stop, close, getBeatPhase, getBeatState, setSoundEnabled };
+  return { unlock, start, stop, close, getBeatPhase, getBeatState, getElapsedSeconds, setSoundEnabled };
 }

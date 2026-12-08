@@ -9,6 +9,7 @@ import {
   syncLegacyStorageConsent
 } from "../db/legacyStorageMirror";
 
+import { normalizeWorkflowPreferences } from "./workflowPreferences.js";
 import { normalizeFlossingSettings } from "./flossingSettings.js";
 
 const STORAGE_CONSENT_KEY = "brushbeats_storage_consent";
@@ -229,6 +230,7 @@ function normalizeLastSession(parsed) {
     keyword: typeof parsed.keyword === "string" ? parsed.keyword : "",
     brushingHand: parsed.brushingHand === "left" ? "left" : "right",
     brushType: parsed.brushType === "electric" ? "electric" : "manual",
+    workflowPreferences: normalizeWorkflowPreferences(parsed),
     rotatingStartEnabled: Boolean(parsed.rotatingStartEnabled),
     rotatingStartIndex: clampInteger(parsed.rotatingStartIndex, 0, 7, 0),
     // A missing preference predates the opt-out setting: Extend defaults on.
@@ -307,6 +309,7 @@ function normalizePreferences(parsed) {
     keyword: typeof parsed.keyword === "string" ? parsed.keyword : "",
     brushingHand: parsed.brushingHand === "left" ? "left" : "right",
     brushType: parsed.brushType === "electric" ? "electric" : "manual",
+    workflowPreferences: normalizeWorkflowPreferences(parsed),
     rotatingStartEnabled: Boolean(parsed.rotatingStartEnabled),
     rotatingStartIndex: clampInteger(parsed.rotatingStartIndex, 0, 7, 0),
     // A missing preference predates the opt-out setting: Extend defaults on.

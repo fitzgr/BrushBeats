@@ -606,7 +606,7 @@ function MetronomeOrb({ activeJaw, offsetForCue, running, reducedMotion, readBea
   );
 }
 
-function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, metronomeActive = false, readMetronomeBeatState, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, offlineModeChecked = false, silentMode = false, offlineModeLocked = false, onOfflineModeChange, onOfflineModeInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
+function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, sharedTimeline = null, metronomeActive = false, readMetronomeBeatState, isMobile, brushingMusicElapsedSeconds, startCountdownRemainingMs = 0, rotatingStartCueMs = 1000, sessionStartSegmentKey = null, brushingHand, showStartingHandCue = false, brushType = "manual", hideIntro = false, onCueChange, completionMessage = "", brushControlCue, primaryBrushActionLabel, onPrimaryBrushAction, onRestartBrushing, rotatingStartEnabled = false, onRotatingStartEnabledChange, onRotatingStartInfoClick, extendEnabled = false, onExtendEnabledChange, onExtendInfoClick, offlineModeChecked = false, silentMode = false, offlineModeLocked = false, onOfflineModeChange, onOfflineModeInfoClick, brainChallengeEnabled = false, onBrainChallengeEnabledChange, onBrainChallengeInfoClick, sessionTotalSeconds, ageUiProfile, embedded = false, isFlossing = false, flossSecondsPerEdge = DEFAULT_FLOSS_EDGE_SECONDS, flossFocusAdjustmentSeconds = 2, enableHygienistFocus = false, hygienistFocusModes = null, onHygienistFocusModesChange = null }) {
   const resetHoldTimerRef = useRef(null);
   const resetHoldTriggeredRef = useRef(false);
   const RESET_HOLD_MS = 700;
@@ -650,7 +650,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, met
   );
   const focusToothSet = useMemo(() => new Set(focusSurfaceModes.keys()), [focusSurfaceModes]);
   const timeline = useMemo(
-    () => buildBrushingSessionTimeline({
+    () => sharedTimeline || buildBrushingSessionTimeline({
       segments,
       secondsPerTooth: toothDurationSeconds,
       transitionBufferSeconds,
@@ -662,7 +662,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, met
       flossing: isFlossing,
       flossFocusAdjustmentSeconds
     }),
-    [baseSeconds, enableHygienistFocus, extendEnabled, focusSurfaceModes, guideBpm, isFlossing, flossFocusAdjustmentSeconds, segments, toothDurationSeconds, transitionBufferSeconds]
+    [sharedTimeline, baseSeconds, enableHygienistFocus, extendEnabled, focusSurfaceModes, guideBpm, isFlossing, flossFocusAdjustmentSeconds, segments, toothDurationSeconds, transitionBufferSeconds]
   );
   const toothEntries = timeline.filter((entry) => entry.type === "tooth");
   const isPaused = brushingPhase === "paused";

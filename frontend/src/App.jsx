@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
+import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
 import { getNextGuideStepAfterCompletion } from "./lib/guideWorkflow";
 import { clearPersistedPhase2Data, loadPersistedAppState } from "./db/appStateService";
 import { loadHouseholdOverview, switchActiveHouseholdUser } from "./db/householdOverviewService";
@@ -16,7 +17,7 @@ import { getUserScopedState, saveUserScopedDefaults, saveUserScopedFavoriteSongs
 import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.ts";
 import { getSongs } from "./api/client";
 import { parsePlayerVideoId } from "./lib/playerVideoId";
-import { advanceLocalClock, chooseMetronomeReason, createLocalMetronome, PLAYBACK_STALL_MS, shouldWatchPlayback } from "./lib/offlineMetronome";
+import { buildOfflineBeatGrid, beatGridToNominal, nominalToBeatGrid, deriveOfflineBpm, getCountdownBeatAnchor, chooseMetronomeReason, createLocalMetronome, PLAYBACK_STALL_MS, shouldWatchPlayback } from "./lib/offlineMetronome";
 import Player from "./components/Player";
 import BrushingGuide from "./components/BrushingGuide";
 import { calculateBpm } from "./lib/bpm";
@@ -314,12 +315,12 @@ function App() {
   const [brushingPhase, setBrushingPhase] = useState("idle");
   const [networkOffline, setNetworkOffline] = useState(() => typeof navigator !== "undefined" && navigator.onLine === false);
   const [metronomeReason, setMetronomeReason] = useState(null);
-  const [offlineModeEnabled, setOfflineModeEnabled] = useState(false);
   const [metronomeSoundEnabled, setMetronomeSoundEnabled] = useState(true);
   const [offlineModeInfoOpen, setOfflineModeInfoOpen] = useState(false);
   const [metronomeNoticeOpen, setMetronomeNoticeOpen] = useState(false);
   const metronomeReasonRef = useRef(null);
   const localMetronomeRef = useRef(null);
+  const localRoutineOriginRef = useRef(0);
   const lastVideoAdvanceRef = useRef(0);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
   const [songDurationSeconds, setSongDurationSeconds] = useState(0);
@@ -341,6 +342,16 @@ function App() {
   const [workflowStep, setWorkflowStep] = useState("teeth");
   const isFlossing = workflowStep === "floss";
   const isGuideStep = isFlossing || workflowStep === "brush";
+  const [workflowPreferences, setWorkflowPreferences] = useState(() => normalizeWorkflowPreferences());
+  const activity = isFlossing ? "floss" : "brush";
+  const { rotatingStartEnabled, rotatingStartIndex, extendEnabled, offlineModeEnabled, brainChallengeEnabled, brainChallengeNextHand } = workflowPreferences[activity];
+  const updateGuidePreference = (field, value) => setWorkflowPreferences((previous) => updateWorkflowPreference(previous, activity, field, value));
+  const setRotatingStartEnabled = (value) => updateGuidePreference("rotatingStartEnabled", value);
+  const setRotatingStartIndex = (value) => updateGuidePreference("rotatingStartIndex", value);
+  const setExtendEnabled = (value) => updateGuidePreference("extendEnabled", value);
+  const setOfflineModeEnabled = (value) => updateGuidePreference("offlineModeEnabled", value);
+  const setBrainChallengeEnabled = (value) => updateGuidePreference("brainChallengeEnabled", value);
+  const setBrainChallengeNextHand = (value) => updateGuidePreference("brainChallengeNextHand", value);
   const sessionActivityRef = useRef("brush");
   const [flossFocusModes, setFlossFocusModes] = useState(() => {
     if (typeof window === "undefined" || getStorageConsentStatus() !== "granted") return {};
@@ -365,12 +376,7 @@ function App() {
   const [brushDurationSeconds, setBrushDurationSeconds] = useState(DEFAULT_BRUSH_DURATION_SECONDS);
   const [flossSecondsPerEdge, setFlossSecondsPerEdge] = useState(DEFAULT_FLOSS_EDGE_SECONDS);
   const [flossFocusAdjustmentSeconds, setFlossFocusAdjustmentSeconds] = useState(DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS);
-  const [rotatingStartEnabled, setRotatingStartEnabled] = useState(false);
-  const [extendEnabled, setExtendEnabled] = useState(true);
-  const [rotatingStartIndex, setRotatingStartIndex] = useState(0);
   const [rotatingStartPersistStatus, setRotatingStartPersistStatus] = useState("idle");
-  const [brainChallengeEnabled, setBrainChallengeEnabled] = useState(false);
-  const [brainChallengeNextHand, setBrainChallengeNextHand] = useState("right");
   const [brainChallengeInfoOpen, setBrainChallengeInfoOpen] = useState(false);
   const [rotatingStartInfoOpen, setRotatingStartInfoOpen] = useState(false);
   const [extendInfoOpen, setExtendInfoOpen] = useState(false);
@@ -503,39 +509,29 @@ function App() {
   // Keep selections separate until the floss-specific surfaces are designed.
   const activeGuideFocusModes = isFlossing ? flossFocusModes : hygienistFocusModes;
   const enableGuideFocus = isFlossing || enableHygienistFocusExperience;
-  const sessionTotalSeconds = useMemo(() => {
-    const baseSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
-    if (isFlossing) {
-      const segments = buildFlossingSegments(buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
-        brushingHand: sessionBrushingHand || brushingHand, brushType
-      }), sessionStartSegmentKey);
-      const timeline = buildBrushingSessionTimeline({
-        segments, secondsPerTooth: flossSecondsPerEdge, beatsPerMinute: selectedBrushBpm,
-        focusModes: buildFocusSurfaceModeMapFromSelector(flossFocusModes),
-        extendEnabled, flossing: true, flossFocusAdjustmentSeconds
-      });
-      return timeline.at(-1)?.endsAt || 0;
-    }
-    if (!extendEnabled || !enableGuideFocus) return baseSeconds;
-
-    const focusModes = buildFocusSurfaceModeMapFromSelector(activeGuideFocusModes);
-    if (!focusModes.size) return baseSeconds;
-
-    const segments = buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
-      brushingHand: sessionBrushingHand || brushingHand,
-      brushType
+  // The same nominal timeline feeds both the guide and the offline beat mapping.
+  const baseSessionSeconds = Number(bpmData?.totalBrushingSeconds || brushDurationSeconds);
+  const alignedBpmSnapshot = Number(bpmData?.totalTeeth) === totalTeeth && Number.isFinite(Number(bpmData?.secondsPerTooth));
+  const guideSecondsPerAction = isFlossing ? flossSecondsPerEdge : alignedBpmSnapshot ? Number(bpmData.secondsPerTooth) : baseSessionSeconds / Math.max(1, totalTeeth * 2);
+  const offlineBpm = deriveOfflineBpm(guideSecondsPerAction, isFlossing ? 120 : bpmData?.searchBpm);
+  const guideBpm = offlineModeEnabled || metronomeReason ? offlineBpm : selectedBrushBpm;
+  const guideTimeline = useMemo(() => {
+    const brushSegments = buildSegments(values.top, values.bottom, sessionStartSegmentKey, {
+      brushingHand: sessionBrushingHand || brushingHand, brushType
     });
-    const timeline = buildBrushingSessionTimeline({
-      segments,
-      secondsPerTooth: Number(bpmData?.secondsPerTooth) || baseSeconds / Math.max(1, (values.top + values.bottom) * 2),
+    const segments = isFlossing ? buildFlossingSegments(brushSegments, sessionStartSegmentKey) : brushSegments;
+    return buildBrushingSessionTimeline({
+      segments, secondsPerTooth: guideSecondsPerAction,
       transitionBufferSeconds: Number(bpmData?.transitionBufferSeconds || 1),
-      baseDurationSeconds: baseSeconds,
-      beatsPerMinute: selectedBrushBpm,
-      focusModes,
-      extendEnabled: true
+      baseDurationSeconds: baseSessionSeconds,
+      beatsPerMinute: guideBpm,
+      focusModes: enableGuideFocus ? buildFocusSurfaceModeMapFromSelector(activeGuideFocusModes) : new Map(),
+      extendEnabled: extendEnabled && enableGuideFocus,
+      flossing: isFlossing, flossFocusAdjustmentSeconds
     });
-    return Math.max(baseSeconds, timeline.at(-1)?.endsAt || baseSeconds);
-  }, [bpmData, brushDurationSeconds, brushType, brushingHand, enableGuideFocus, extendEnabled, activeGuideFocusModes, selectedBrushBpm, sessionBrushingHand, sessionStartSegmentKey, values.bottom, values.top, isFlossing, flossSecondsPerEdge, flossFocusAdjustmentSeconds, flossFocusModes]);
+  }, [values.top, values.bottom, sessionStartSegmentKey, sessionBrushingHand, brushingHand, brushType, isFlossing, guideSecondsPerAction, bpmData?.transitionBufferSeconds, baseSessionSeconds, guideBpm, enableGuideFocus, activeGuideFocusModes, extendEnabled, flossFocusAdjustmentSeconds]);
+  const sessionTotalSeconds = isFlossing ? guideTimeline.at(-1)?.endsAt || 0 : Math.max(baseSessionSeconds, guideTimeline.at(-1)?.endsAt || 0);
+  const offlineBeatGrid = useMemo(() => buildOfflineBeatGrid(guideTimeline, offlineBpm), [guideTimeline, offlineBpm]);
   const supportedLanguageOptions = useMemo(
     () => [
       { value: "en", label: t("settings.supportedLanguage.options.english") },
@@ -690,17 +686,10 @@ function App() {
     setKeyword(session.keyword || "");
     setBrushingHand(session.brushingHand || "right");
     setBrushType(session.brushType || "manual");
-    const nextRotatingStartEnabled = Boolean(session.rotatingStartEnabled);
-    const nextRotatingStartIndex = clampValue(Math.floor(Number(session.rotatingStartIndex) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1);
-    setRotatingStartEnabled(nextRotatingStartEnabled);
-    setRotatingStartIndex(nextRotatingStartIndex);
-    // Earlier releases saved Extend as false before the default was introduced.
-    // Migrate those profiles once; preserve explicit off choices thereafter.
-    setExtendEnabled(session.extendPreferenceVersion === 2 ? Boolean(session.extendEnabled) : true);
-    setBrainChallengeEnabled(Boolean(session.brainChallengeEnabled));
-    setBrainChallengeNextHand(session.brainChallengeNextHand === "left" ? "left" : "right");
+    const nextWorkflowPreferences = normalizeWorkflowPreferences(session);
+    setWorkflowPreferences(nextWorkflowPreferences);
     setSessionBrushingHand(null);
-    lastRotatingPersistedRef.current = { enabled: nextRotatingStartEnabled, index: nextRotatingStartIndex };
+    lastRotatingPersistedRef.current = { enabled: nextWorkflowPreferences.brush.rotatingStartEnabled, index: nextWorkflowPreferences.brush.rotatingStartIndex };
     setOverlayThemeChoice(session.overlayTheme || OVERLAY_THEME_AUTO);
     setBrushDurationSeconds(session.brushDurationSeconds || DEFAULT_BRUSH_DURATION_SECONDS);
     setFlossSecondsPerEdge(normalizeFlossEdgeSeconds(session.flossSecondsPerEdge));
@@ -722,6 +711,7 @@ function App() {
         keyword,
         brushingHand,
         brushType,
+        workflowPreferences,
         rotatingStartEnabled,
         rotatingStartIndex,
         extendEnabled,
@@ -1085,6 +1075,7 @@ function App() {
       keyword,
       brushingHand,
       brushType,
+      workflowPreferences,
       rotatingStartEnabled,
       rotatingStartIndex,
       extendEnabled,
@@ -1108,7 +1099,7 @@ function App() {
         setRotatingStartPersistStatus("error");
       }
     }
-  }, [brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
+  }, [workflowPreferences, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -1121,6 +1112,7 @@ function App() {
       keyword,
       brushingHand,
       brushType,
+      workflowPreferences,
       rotatingStartEnabled,
       rotatingStartIndex,
       extendEnabled,
@@ -1134,7 +1126,7 @@ function App() {
       flossFocusAdjustmentSeconds,
       savedAt: Date.now()
     });
-  }, [activeHouseholdUser?.userId, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
+  }, [activeHouseholdUser?.userId, workflowPreferences, brainChallengeEnabled, brainChallengeNextHand, brushDurationSeconds, flossSecondsPerEdge, flossFocusAdjustmentSeconds, extendEnabled, brushingHand, brushType, dbStatus.ready, hygienistFocusModes, keyword, overlayThemeChoice, rotatingStartEnabled, rotatingStartIndex, songFilters, storageConsent, values]);
 
   useEffect(() => {
     if (storageConsent !== "granted" || !dbStatus.ready || !activeHouseholdUser?.userId || !preferencesHydratedRef.current) {
@@ -1444,6 +1436,7 @@ function App() {
             keyword,
             brushingHand,
             brushType,
+            workflowPreferences,
             rotatingStartEnabled,
             rotatingStartIndex,
             hygienistFocusModes,
@@ -1582,7 +1575,7 @@ function App() {
         loadHouseholdOverview(householdProfile.householdId),
         management.household.activeUserId
           ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
+              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, workflowPreferences: management.household.activeUserId === activeHouseholdUser?.userId ? workflowPreferences : normalizeWorkflowPreferences(), rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
               lastSession,
               favoriteSongs
             })
@@ -1644,7 +1637,7 @@ function App() {
         loadHouseholdOverview(householdProfile.householdId),
         management?.household?.activeUserId
           ? getUserScopedState(management.household.activeUserId, {
-              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
+              defaults: { values, filters: songFilters, keyword, brushingHand, brushType, workflowPreferences: management?.household?.activeUserId === activeHouseholdUser?.userId ? workflowPreferences : normalizeWorkflowPreferences(), rotatingStartEnabled, rotatingStartIndex, overlayTheme: overlayThemeChoice, hygienistFocusModes, brushDurationSeconds },
               lastSession,
               favoriteSongs
             })
@@ -1690,6 +1683,7 @@ function App() {
             keyword,
             brushingHand,
             brushType,
+            workflowPreferences: normalizeWorkflowPreferences(),
             rotatingStartEnabled,
             rotatingStartIndex,
             hygienistFocusModes,
@@ -1705,10 +1699,12 @@ function App() {
 
       if (nextDefaults) {
         applySavedSession(nextDefaults);
+      } else {
+        setWorkflowPreferences(normalizeWorkflowPreferences());
       }
 
       setHouseholdOverview(overview);
-  setHouseholdManagement(await loadHouseholdManagement(householdProfile.householdId));
+  setHouseholdManagement(nextManagement);
       setActiveHouseholdUser(nextActiveUser);
   setProgressDashboard(await loadUserProgressDashboard(userId, progressDashboardFilters, householdProfile?.rewardSettings, householdProfile?.goalSettings));
       setRecentUnlockedAchievements([]);
@@ -1924,7 +1920,7 @@ function App() {
   }, [brushingPhase, sessionTotalSeconds, timer.running]);
 
   useEffect(() => {
-    if (brushingPhase !== "countdown") {
+    if (brushingPhase !== "countdown" || metronomeReason) {
       return;
     }
 
@@ -1946,7 +1942,7 @@ function App() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [brushingPhase, countdownRemainingMs, sessionTotalSeconds]);
+  }, [brushingPhase, countdownRemainingMs, sessionTotalSeconds, metronomeReason]);
 
   useEffect(() => {
     if (networkOffline || metronomeReason || !bpmData?.searchBpm || (workflowStep !== "music" && brushingPhase !== "running")) {
@@ -2132,6 +2128,20 @@ function App() {
       issuePlayerCommand("pause");
       return;
     }
+    if (metronomeReasonRef.current && brushingPhase === "running") {
+      const gridSeconds = localMetronomeRef.current?.getElapsedSeconds();
+      if (gridSeconds !== null && gridSeconds !== undefined) {
+        setBrushingMusicElapsedSeconds(Math.min(sessionTotalSeconds, beatGridToNominal(offlineBeatGrid, Math.max(0, gridSeconds - localRoutineOriginRef.current))));
+      }
+    }
+    if (metronomeReasonRef.current && brushingPhase === "countdown") {
+      const gridSeconds = localMetronomeRef.current?.getElapsedSeconds();
+      if (gridSeconds !== null && gridSeconds !== undefined) {
+        const remaining = Math.max(0, (localRoutineOriginRef.current - gridSeconds) * 1000);
+        countdownDeadlineRef.current = Date.now() + remaining;
+        setCountdownRemainingMs(remaining);
+      }
+    }
     lastPlaybackTickRef.current = null;
     setPlaybackSeconds(0);
     lastVideoAdvanceRef.current = performance.now();
@@ -2175,25 +2185,51 @@ function App() {
   }, [isGuideStep, appView, metronomeReason, brushingPhase]);
 
   const readMetronomeBeatState = useCallback(() => localMetronomeRef.current?.getBeatState() ?? null, []);
-  const localBeatPlaying = Boolean(metronomeReason && isGuideStep && appView === "brush" && shouldWatchPlayback(brushingPhase));
+  const localBeatPlaying = Boolean(metronomeReason && isGuideStep && appView === "brush" && ["countdown", "running"].includes(brushingPhase));
+  const readLocalProgress = useEffectEvent(() => ({
+    elapsed: brushingMusicElapsedSeconds,
+    countingDown: brushingPhase === "countdown",
+    remainingMs: countdownDeadlineRef.current === null ? countdownRemainingMs : Math.max(0, countdownDeadlineRef.current - Date.now())
+  }));
   useEffect(() => {
     if (!localBeatPlaying) return;
     const metronome = localMetronomeRef.current;
-    metronome?.start(selectedBrushBpm);
-    return () => metronome?.stop();
-  }, [localBeatPlaying, selectedBrushBpm]);
-
-  useEffect(() => {
-    if (!metronomeReason || !isGuideStep || appView !== "brush" || brushingPhase !== "running") return;
-    let previous = performance.now();
-    const interval = window.setInterval(() => {
-      const now = performance.now();
-      const delta = now - previous;
-      previous = now;
-      setBrushingMusicElapsedSeconds((elapsed) => advanceLocalClock(elapsed, delta, sessionTotalSeconds));
-    }, 100);
-    return () => window.clearInterval(interval);
-  }, [metronomeReason, isGuideStep, appView, brushingPhase, sessionTotalSeconds]);
+    if (!metronome) return;
+    const progress = readLocalProgress();
+    const anchor = progress.countingDown ? getCountdownBeatAnchor(progress.remainingMs / 1000, offlineBpm) : { routineOrigin: 0, offset: nominalToBeatGrid(offlineBeatGrid, progress.elapsed) };
+    localRoutineOriginRef.current = anchor.routineOrigin;
+    // The countdown ends on an accented beat, without restarting the clock.
+    // A mid-routine fallback or resume starts at the same fractional beat.
+    metronome.start(offlineBpm, anchor.offset);
+    let countingDown = progress.countingDown;
+    let frame;
+    function tick() {
+      const gridSeconds = metronome.getElapsedSeconds();
+      if (gridSeconds !== null) {
+        const routineSeconds = gridSeconds - anchor.routineOrigin;
+        if (countingDown && routineSeconds < 0) {
+          setCountdownRemainingMs(-routineSeconds * 1000);
+        } else {
+          if (countingDown) {
+            countingDown = false;
+            countdownDeadlineRef.current = null;
+            setCountdownRemainingMs(0);
+            setTimer({ running: true, remaining: sessionTotalSeconds });
+            setBrushingPhase("running");
+            lastPlaybackTickRef.current = playbackSecondsRef.current;
+          }
+          const nominal = beatGridToNominal(offlineBeatGrid, Math.max(0, routineSeconds));
+          setBrushingMusicElapsedSeconds(Math.min(sessionTotalSeconds, nominal));
+        }
+      }
+      frame = window.requestAnimationFrame(tick);
+    }
+    frame = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      metronome.stop();
+    };
+  }, [localBeatPlaying, offlineBpm, offlineBeatGrid, sessionTotalSeconds]);
 
   useEffect(() => () => localMetronomeRef.current?.close(), []);
 
@@ -2448,6 +2484,7 @@ function App() {
         keyword,
         brushingHand,
         brushType,
+        workflowPreferences,
         rotatingStartEnabled,
         rotatingStartIndex,
         extendEnabled,
@@ -2467,6 +2504,7 @@ function App() {
         keyword,
         brushingHand,
         brushType,
+        workflowPreferences,
         rotatingStartEnabled,
         rotatingStartIndex,
         extendEnabled,
@@ -2478,6 +2516,7 @@ function App() {
         brushDurationSeconds,
         flossSecondsPerEdge,
         flossFocusAdjustmentSeconds,
+        userId: activeHouseholdUser?.userId || null,
         savedAt: sessionToSave.savedAt
       });
       saveLastSession(sessionToSave);
@@ -2493,11 +2532,22 @@ function App() {
       return;
     }
 
+    if (metronomeReasonRef.current && brushingPhase === "running") {
+      const gridSeconds = localMetronomeRef.current?.getElapsedSeconds();
+      if (gridSeconds !== null && gridSeconds !== undefined) {
+        setBrushingMusicElapsedSeconds(Math.min(sessionTotalSeconds, beatGridToNominal(offlineBeatGrid, Math.max(0, gridSeconds - localRoutineOriginRef.current))));
+      }
+    }
     setTimer((previous) => ({ ...previous, running: false }));
     setBrushingPhase("paused");
     lastPlaybackTickRef.current = playbackSeconds;
-    if (brushingPhase === "countdown" && countdownDeadlineRef.current) {
-      setCountdownRemainingMs(Math.max(0, countdownDeadlineRef.current - Date.now()));
+    if (brushingPhase === "countdown") {
+      const gridSeconds = metronomeReasonRef.current ? localMetronomeRef.current?.getElapsedSeconds() : null;
+      if (gridSeconds !== null && gridSeconds !== undefined) {
+        setCountdownRemainingMs(Math.max(0, (localRoutineOriginRef.current - gridSeconds) * 1000));
+      } else if (countdownDeadlineRef.current) {
+        setCountdownRemainingMs(Math.max(0, countdownDeadlineRef.current - Date.now()));
+      }
       countdownDeadlineRef.current = null;
     }
     issuePlayerCommand("pause");
@@ -2690,6 +2740,7 @@ function App() {
       keyword,
       brushingHand,
       brushType,
+      workflowPreferences,
       rotatingStartEnabled,
       rotatingStartIndex,
       extendEnabled,
@@ -3244,7 +3295,7 @@ function App() {
             playbackCommand={playerCommand}
             metronomeActive={offlineModeChecked}
             disableVideo={offlineModeEnabled}
-            metronomeBpm={selectedBrushBpm}
+            metronomeBpm={guideBpm}
             onPlaybackUnavailable={handlePlaybackUnavailable}
             onPlaybackTick={handlePlaybackTick}
             onPlaybackDurationChange={handlePlaybackDurationChange}
@@ -3302,7 +3353,8 @@ function App() {
                 timer={timer}
                 brushingPhase={brushingPhase}
                 values={values}
-                selectedBpm={selectedBrushBpm}
+                selectedBpm={guideBpm}
+                sharedTimeline={guideTimeline}
                 isMobile={device.isMobile}
                 playbackSeconds={playbackSeconds}
                 brushingMusicElapsedSeconds={brushingMusicElapsedSeconds}

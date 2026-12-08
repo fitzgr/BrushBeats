@@ -160,3 +160,75 @@ test("four-beat measure accents beat one without changing tempo, even while mute
   assert.equal(m.getBeatState(), null);
   assert.equal(getMetronomeBeatState(1250, 1000, 500).phase, 0.5);
 });
+
+import { deriveOfflineBpm, buildOfflineBeatGrid, nominalToBeatGrid, beatGridToNominal, getCountdownBeatAnchor } from "./offlineMetronome.js";
+
+test("offline BPM uses whole beats per standard tooth or floss edge", () => {
+  assert.equal(deriveOfflineBpm(4, 120), 120);
+  const bpm = deriveOfflineBpm(1.93, 113);
+  assert.ok(Math.abs(1.93 * bpm / 60 - Math.round(1.93 * bpm / 60)) < 1e-9);
+});
+test("all tooth, jaw move and extra care boundaries lie on a shared beat grid", () => {
+  const timeline = [{startsAt:0,endsAt:1.93},{startsAt:1.93,endsAt:2.18},{startsAt:2.18,endsAt:5.075},{startsAt:5.075,endsAt:8.075}];
+  const bpm = deriveOfflineBpm(1.93,113);
+  const grid = buildOfflineBeatGrid(timeline,bpm);
+  for (const [index, entry] of grid.entries()) {
+    assert.ok(Math.abs(entry.gridEnd*bpm/60 - Math.round(entry.gridEnd*bpm/60)) < 1e-9);
+    assert.ok(entry.gridEnd > entry.gridStart);
+    assert.equal(beatGridToNominal(grid,entry.gridEnd),timeline[index].endsAt);
+  }
+  for (const time of [0,0.7,1.93,2.05,4.5,8.075]) {
+    assert.ok(Math.abs(beatGridToNominal(grid,nominalToBeatGrid(grid,time))-time)<1e-9);
+  }
+});
+test("metronome clock resumes at the same fractional beat and never counts paused time", () => {
+  let time = 1000;
+  const m = createLocalMetronome({performance:{now:()=>time}});
+  m.start(120,2.25);
+  assert.equal(m.getElapsedSeconds(),2.25);
+  time=1025;
+  assert.equal(m.getBeatPhase(),0.5);
+  time=1275;
+  assert.equal(m.getElapsedSeconds(),2.5);
+  assert.equal(m.getBeatPhase(),0);
+  m.stop();
+  time=6000;
+  assert.equal(m.getElapsedSeconds(),null);
+  m.start(120,2.5);
+  time=6025;
+  assert.equal(m.getBeatPhase(),0);
+  assert.equal(m.getElapsedSeconds(),2.5);
+});
+
+test("countdown runs into beat one with no tempo reset or added countdown time", () => {
+  for (const bpm of [83, 113, 120, 137]) {
+    for (const seconds of [0, 1.23, 3, 5]) {
+      const { routineOrigin, offset } = getCountdownBeatAnchor(seconds,bpm);
+      assert.ok(Math.abs(routineOrigin-offset-seconds)<1e-9);
+      const beats = routineOrigin*bpm/60;
+      assert.ok(Math.abs(beats/4-Math.round(beats/4))<1e-9);
+    }
+  }
+});
+
+import { buildSegments, buildFlossingSegments, buildBrushingSessionTimeline, getActiveTimelineEntry } from "./brushingTimeline.js";
+
+test("real brushing and flossing timelines stay on-beat with missing teeth, rotation and focus", () => {
+  for (const flossing of [false,true]) {
+    for (const [top,bottom] of [[14,14],[16,13],[4,0]]) {
+      for (const extendEnabled of [false,true]) {
+        const brush = buildSegments(top,bottom,"back-top-left");
+        const segments = flossing ? buildFlossingSegments(brush,"back-top-left") : brush;
+        const secondsPerTooth = flossing ? 4 : 120 / ((top+bottom)*2);
+        const bpm = deriveOfflineBpm(secondsPerTooth,120);
+        const timeline = buildBrushingSessionTimeline({segments,secondsPerTooth,flossing,extendEnabled,focusModes:new Map([["top:0","both"]]),beatsPerMinute:bpm});
+        const grid = buildOfflineBeatGrid(timeline,bpm);
+        for (const [index, entry] of grid.entries()) {
+          assert.ok(Math.abs(entry.gridEnd*bpm/60-Math.round(entry.gridEnd*bpm/60))<1e-8);
+          const mapped = beatGridToNominal(grid, entry.gridStart);
+          assert.equal(getActiveTimelineEntry(timeline,mapped)?.key,timeline[index].key);
+        }
+      }
+    }
+  }
+});
