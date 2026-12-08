@@ -3133,6 +3133,7 @@ function App() {
             <p>{t("offline.modeIntro", { defaultValue: "Keep brushing and flossing to your rhythm without streaming a music video. Brush Beats uses a locally generated metronome and a synchronized visual pulse at your current BPM." })}</p>
             <p>{t("offline.modeExamples", { defaultValue: "Use it during power outages, camping, travel, poor internet connections, or whenever you want a quieter routine without music. Turn off sound below to follow just the visual pulse." })}</p>
             <p>{t("offline.modeBehavior", { defaultValue: "Check the box to use the metronome even when internet is available. Brush Beats also checks it automatically if playback fails. You can switch modes before or during brushing or flossing, including while paused, without resetting your progress. Uncheck it to return to video when available. If video is unavailable, the local metronome will continue." })}</p>
+            <p><strong>Your Offline/Silent preference is saved separately for Floss and Brush.</strong> You can enable it for one, both, or neither. Each workflow remembers its own choice.</p>
             <label className="brush-start-rotation-toggle-row">
               <input type="checkbox" checked={metronomeSoundEnabled} onChange={(event) => handleMetronomeSoundChange(event.target.checked)} />
               {t("offline.soundEnabled", { defaultValue: "Play metronome sound" })}
