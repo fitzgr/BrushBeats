@@ -1,5 +1,7 @@
 // Only product-usage metadata belongs in GA4. Never send identities, household
 // IDs, verification codes, song names, dental profiles, or URL query strings.
+import { MAX_ROUTINE_REMINDERS } from "./routineReminder.js";
+
 const EVENT_FIELDS = Object.freeze({
   phase2_migration_status: ["result", "has_error"],
   phase2_household_setup_completed: ["review_source", "migration_review"],
@@ -25,12 +27,15 @@ const EVENT_FIELDS = Object.freeze({
   household_cloud_connected: [],
   workflow_step_view: ["step"],
   routine_reminder_settings_opened: ["entry_point", "slot_count", "configured_count", "enabled_count"],
-  routine_reminder_added: ["slot_count", "configured_count", "enabled_count"],
-  routine_reminder_removed: ["slot_count", "configured_count", "enabled_count", "removed_configured"],
+  routine_reminder_added: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
+  routine_reminder_removed: ["slot_count", "configured_count", "enabled_count", "removed_configured", "reminder_number"],
   routine_reminder_enabled_changed: ["slot_count", "configured_count", "enabled_count", "enabled", "reminder_number"],
   routine_reminder_frequency_changed: ["slot_count", "configured_count", "enabled_count", "frequency", "reminder_number"],
-  routine_reminder_message_set: ["slot_count", "configured_count", "enabled_count"],
-  routine_reminder_message_cleared: ["slot_count", "configured_count", "enabled_count"],
+  routine_reminder_message_set: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
+  routine_reminder_message_cleared: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
+  routine_reminder_saved: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
+  routine_reminder_shown: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
+  routine_reminder_completed: ["slot_count", "configured_count", "enabled_count", "reminder_number"],
   routine_reminders_shown: ["shown_count"]
 });
 
@@ -66,6 +71,10 @@ export function sanitizeAnalyticsEvent(name, params = {}) {
     const value = params?.[field];
     if (BOOLEAN_FIELDS.has(field)) {
       if (typeof value === "boolean") clean[field] = value;
+    } else if (field === "reminder_number") {
+      if (Number.isInteger(value) && value >= 1 && value <= MAX_ROUTINE_REMINDERS) clean[field] = value;
+    } else if (["slot_count", "configured_count", "enabled_count", "shown_count"].includes(field)) {
+      if (Number.isInteger(value) && value >= 0 && value <= MAX_ROUTINE_REMINDERS) clean[field] = value;
     } else if (NUMBER_FIELDS.has(field)) {
       if (Number.isFinite(value) && value >= 0 && value <= 600) clean[field] = Math.round(value);
     } else {

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS } from "../lib/routineReminder";
+import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS, MIN_REMINDER_DISPLAY_SECONDS, MAX_REMINDER_DISPLAY_SECONDS, DEFAULT_REMINDER_DISPLAY_SECONDS, REMINDER_DISPLAY_MARKS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
-export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = 2, onDisplaySecondsChange }) {
+export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
@@ -33,10 +33,11 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
     if (patch.message !== undefined) {
       const wasSet = Boolean(previous.message.trim());
       const isSet = Boolean(patch.message.trim());
-      if (!wasSet && isSet) trackRoutineReminderEvent("routine_reminder_message_set", next);
-      if (wasSet && !isSet) trackRoutineReminderEvent("routine_reminder_message_cleared", next);
+      if (!wasSet && isSet) trackRoutineReminderEvent("routine_reminder_message_set", next, { reminder_number: index + 1 });
+      if (wasSet && !isSet) trackRoutineReminderEvent("routine_reminder_message_cleared", next, { reminder_number: index + 1 });
     }
     const result = onChange(next);
+    trackRoutineReminderEvent("routine_reminder_saved", next, { reminder_number: index + 1 });
     setDrafts(current => { const updated = { ...current }; delete updated[index]; return updated; });
     confirmChange(index, result);
   };
@@ -53,14 +54,21 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
     >
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
       <div className="routine-reminder-settings-fields">
-        <label style={{display:"block",width:"100%",maxWidth:"24rem"}}>
-          <span>Reminder display time: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></span>
-          <input type="range" min="1" max="4" step="1" value={displaySeconds}
-            onChange={event => onDisplaySecondsChange?.(Number(event.target.value))}
-            style={{display:"block",width:"100%"}} aria-label="Seconds per reminder" />
-          <span aria-hidden="true" style={{display:"flex",justifyContent:"space-between",fontSize:".8rem"}}><span>1s</span><span>2s</span><span>3s</span><span>4s</span></span>
+        <div style={{display:"block",width:"100%",maxWidth:"24rem"}}>
+          <label htmlFor="reminder-display-seconds">Reminder display time: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></label>
+          <span className="tooth-range-shell">
+            <input id="reminder-display-seconds" className="tooth-range-input" type="range" min={MIN_REMINDER_DISPLAY_SECONDS} max={MAX_REMINDER_DISPLAY_SECONDS} step="1" value={displaySeconds}
+              onChange={event => onDisplaySecondsChange?.(Number(event.target.value))}
+              aria-label="Seconds per reminder" />
+            <span className="tooth-range-ticks" aria-hidden="true">
+              {REMINDER_DISPLAY_MARKS.map(seconds => <span key={seconds} className={`tooth-range-tick${displaySeconds === seconds ? " selected" : ""}`} style={{left: `${(seconds - MIN_REMINDER_DISPLAY_SECONDS) / (MAX_REMINDER_DISPLAY_SECONDS - MIN_REMINDER_DISPLAY_SECONDS) * 100}%`}} />)}
+            </span>
+          </span>
+          <div className="floss-slider-scale" aria-label="Reminder display time shortcuts">
+            {REMINDER_DISPLAY_MARKS.map(seconds => <button key={seconds} type="button" className={`floss-slider-mark-button${displaySeconds === seconds ? " selected" : ""}`} style={{left: `${(seconds - MIN_REMINDER_DISPLAY_SECONDS) / (MAX_REMINDER_DISPLAY_SECONDS - MIN_REMINDER_DISPLAY_SECONDS) * 100}%`, minWidth: 0, paddingInline: 0}} aria-label={`${seconds} seconds per reminder`} aria-pressed={displaySeconds === seconds} onClick={() => onDisplaySecondsChange?.(seconds)}>{seconds}</button>)}
+          </div>
           <small>Each reminder stays visible for this long before the next one appears.</small>
-        </label>
+        </div>
         {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
           <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
@@ -105,7 +113,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
                 const next = settings.filter((_, i) => i !== index);
                 setDrafts({});
                 setFeedback({});
-                trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(reminder.message.trim()) });
+                trackRoutineReminderEvent("routine_reminder_removed", next, { removed_configured: Boolean(savedReminder.message.trim()), reminder_number: index + 1 });
                 onChange(next);
               }}>
                 {t("settings.routineReminder.remove", { defaultValue: "Remove reminder" })}
@@ -119,7 +127,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             const next = [...settings, { ...DEFAULT_ROUTINE_REMINDER, enabled: true }];
             setDrafts({});
             setFeedback({});
-            trackRoutineReminderEvent("routine_reminder_added", next);
+            trackRoutineReminderEvent("routine_reminder_added", next, { reminder_number: next.length });
             onChange(next);
           }}>
             {t("settings.routineReminder.add", { defaultValue: "Add reminder" })}

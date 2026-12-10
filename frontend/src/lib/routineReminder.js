@@ -9,6 +9,15 @@ export const DEFAULT_ROUTINE_REMINDER = Object.freeze({
 const VALID_LOCAL_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_REMINDER_LENGTH = 150;
 export const MAX_ROUTINE_REMINDERS = 10;
+export const MIN_REMINDER_DISPLAY_SECONDS = 1;
+export const MAX_REMINDER_DISPLAY_SECONDS = 10;
+export const DEFAULT_REMINDER_DISPLAY_SECONDS = 2;
+export const REMINDER_DISPLAY_MARKS = Object.freeze(Array.from({ length: MAX_REMINDER_DISPLAY_SECONDS - MIN_REMINDER_DISPLAY_SECONDS + 1 }, (_, i) => MIN_REMINDER_DISPLAY_SECONDS + i));
+
+export function normalizeReminderDisplaySeconds(value) {
+  const numeric = value == null || value === "" ? DEFAULT_REMINDER_DISPLAY_SECONDS : Number(value);
+  return Number.isFinite(numeric) ? Math.max(MIN_REMINDER_DISPLAY_SECONDS, Math.min(MAX_REMINDER_DISPLAY_SECONDS, Math.round(numeric))) : DEFAULT_REMINDER_DISPLAY_SECONDS;
+}
 
 export function normalizeRoutineReminder(settings) {
   return {
@@ -38,8 +47,12 @@ export function getRoutineReminderMessage(settings, activity, completedAt) {
   return reminder.message.trim();
 }
 
-export function getRoutineReminderMessages(settings, activity, completedAt) {
+export function getRoutineReminderEntries(settings, activity, completedAt) {
   return normalizeRoutineReminders(settings)
-    .map((reminder) => getRoutineReminderMessage(reminder, activity, completedAt))
-    .filter(Boolean);
+    .map((reminder, index) => ({ message: getRoutineReminderMessage(reminder, activity, completedAt), reminderNumber: index + 1 }))
+    .filter(({ message }) => Boolean(message));
+}
+
+export function getRoutineReminderMessages(settings, activity, completedAt) {
+  return getRoutineReminderEntries(settings, activity, completedAt).map(({ message }) => message);
 }

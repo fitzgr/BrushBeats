@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
-import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
+import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
 import { BRUSH_START_SEQUENCE, nextRotatingStart } from "./lib/rotatingStart";
@@ -404,9 +404,9 @@ function App() {
       return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
     } catch { return {}; }
   });
-  const reminderDisplaySeconds = [1,2,3,4].includes(reminderSpeeds[reminderProfileKey]) ? reminderSpeeds[reminderProfileKey] : 2;
+  const reminderDisplaySeconds = normalizeReminderDisplaySeconds(reminderSpeeds[reminderProfileKey]);
   function changeReminderDisplaySeconds(value) {
-    const seconds = Math.max(1, Math.min(4, Math.round(Number(value) || 2)));
+    const seconds = normalizeReminderDisplaySeconds(value);
     setReminderSpeeds(current => ({...current, [reminderProfileKey]: seconds}));
   }
   useEffect(() => {
@@ -418,6 +418,7 @@ function App() {
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [reminderIndex, setReminderIndex] = useState(0);
   const [completedReminderIndices, setCompletedReminderIndices] = useState(() => new Set());
+  const trackedReminderSlots = useRef({ completion: null, slots: new Set() });
   const [reminderReady, setReminderReady] = useState(false);
   const [showFlossingHandoff, setShowFlossingHandoff] = useState(false);
   const routineReminder = routineReminders[reminderProfileKey];
@@ -2061,9 +2062,9 @@ function App() {
       const activity = sessionActivityRef.current;
       trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
       if (advanceAfterGuideCompletion(activity)) return;
-      const reminderMessages = getRoutineReminderMessages(routineReminder, activity, new Date());
-      if (reminderMessages.length) {
-        trackEvent("routine_reminders_shown", { shown_count: reminderMessages.length });
+      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, new Date());
+      if (reminderEntries.length) {
+        trackEvent("routine_reminders_shown", { shown_count: reminderEntries.length });
       }
       setReminderDismissed(false);
       setReminderIndex(0);
@@ -2071,7 +2072,7 @@ function App() {
       setReminderReady(false);
       setCompletedReminder({
         profileKey: reminderProfileKey,
-        messages: reminderMessages
+        entries: reminderEntries
       });
       setBrushingPhase("complete");
     }
@@ -2612,7 +2613,7 @@ function App() {
   }
 
   const completionReminders = !isFlossing && completedReminder?.profileKey === reminderProfileKey
-    ? completedReminder.messages.map((message, originalIndex) => ({ message, originalIndex }))
+    ? completedReminder.entries.map((entry, originalIndex) => ({ ...entry, originalIndex }))
       .filter(({ originalIndex }) => !completedReminderIndices.has(originalIndex))
     : [];
   const reminderShowing = brushingPhase === "complete" && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
@@ -2629,10 +2630,21 @@ function App() {
     const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), reminderDisplaySeconds * 1000);
     return () => window.clearTimeout(timeout);
   }, [reminderShowing, reminderIndex, completionReminders.length, reminderDisplaySeconds]);
+  const activeReminderNumber = reminderShowing ? completionReminders[reminderIndex % completionReminders.length]?.reminderNumber : null;
+  useEffect(() => {
+    if (!activeReminderNumber || !completedReminder) return;
+    if (trackedReminderSlots.current.completion !== completedReminder) {
+      trackedReminderSlots.current = { completion: completedReminder, slots: new Set() };
+    }
+    if (trackedReminderSlots.current.slots.has(activeReminderNumber)) return;
+    trackedReminderSlots.current.slots.add(activeReminderNumber);
+    trackRoutineReminderEvent("routine_reminder_shown", routineReminder, { reminder_number: activeReminderNumber });
+  }, [activeReminderNumber, completedReminder, routineReminder]);
   function markCurrentReminderComplete() {
     if (!completionReminders.length) return;
     const index = reminderIndex % completionReminders.length;
-    const originalIndex = completionReminders[index].originalIndex;
+    const { originalIndex, reminderNumber } = completionReminders[index];
+    trackRoutineReminderEvent("routine_reminder_completed", routineReminder, { reminder_number: reminderNumber });
     setCompletedReminderIndices((previous) => new Set([...previous, originalIndex]));
     // Keep the same slot: the next outstanding reminder moves into it.
     // When the final reminder is completed, the overlay closes automatically.
@@ -2671,7 +2683,7 @@ function App() {
 
   function renderRoutineReminder() {
     if (isFlossing) return null;
-    const messages = completedReminder?.profileKey === reminderProfileKey ? completedReminder.messages : [];
+    const messages = completedReminder?.profileKey === reminderProfileKey ? completedReminder.entries.map(({ message }) => message) : [];
     if (messages.length && !reminderDismissed) return null;
     return (
       <>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders } from "./routineReminder.js";
+import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders, getRoutineReminderEntries, normalizeReminderDisplaySeconds, REMINDER_DISPLAY_MARKS } from "./routineReminder.js";
 
 const at = (hour, minute) => new Date(2026, 11, 3, hour, minute);
 const settings = { enabled: true, message: "  My reminder  " };
@@ -50,4 +50,20 @@ test("legacy single reminders migrate without losing their settings", () => {
   assert.deepEqual(getRoutineReminderMessages(legacy, "brush", at(20, 30)), ["Night guard"]);
   assert.deepEqual(normalizeRoutineReminders(undefined), []);
   assert.equal(normalizeRoutineReminder({ morningEnd: "25:00" }).morningEnd, "12:00");
+});
+
+test("display time supports every whole-second shortcut through ten and survives reload", () => {
+  assert.deepEqual(REMINDER_DISPLAY_MARKS, [1,2,3,4,5,6,7,8,9,10]);
+  for (const seconds of REMINDER_DISPLAY_MARKS) {
+    assert.equal(normalizeReminderDisplaySeconds(JSON.parse(JSON.stringify(seconds))), seconds);
+  }
+  assert.equal(normalizeReminderDisplaySeconds(undefined),2);
+  assert.equal(normalizeReminderDisplaySeconds(null),2);
+  assert.equal(normalizeReminderDisplaySeconds(0),1);
+  assert.equal(normalizeReminderDisplaySeconds(99),10);
+});
+test("eligible reminders preserve original slot numbers through ten", () => {
+  const reminders = Array.from({length:11}, (_, index) => ({enabled: index === 5 || index === 9 || index === 10, message: String(index+1)}));
+  assert.deepEqual(getRoutineReminderEntries(reminders,"brush",at(18,0)), [{message:"6",reminderNumber:6},{message:"10",reminderNumber:10}]);
+  assert.deepEqual(getRoutineReminderEntries(reminders,"floss",at(18,0)), []);
 });
