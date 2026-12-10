@@ -32,14 +32,17 @@ test("morning cutoff and multiple matching reminders use local completion time",
     { enabled: true, message: "Evening", frequency: "evening" },
     { enabled: false, message: "Disabled" },
     { enabled: true, message: "  " },
-    { enabled: true, message: "Over limit" }
+    { enabled: true, message: "Sixth reminder" }
   ];
-  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(10, 29)), ["Retainer", "Morning"]);
-  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(10, 30)), ["Retainer"]);
-  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(18, 0)), ["Retainer", "Evening"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(10, 29)), ["Retainer", "Morning", "Sixth reminder"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(10, 30)), ["Retainer", "Sixth reminder"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(18, 0)), ["Retainer", "Evening", "Sixth reminder"]);
   assert.deepEqual(getRoutineReminderMessages(reminders, "floss", at(18, 0)), []);
   assert.deepEqual(getRoutineReminderMessages(reminders, "brush", undefined), []);
-  assert.equal(normalizeRoutineReminders(reminders).length, 5);
+  assert.equal(normalizeRoutineReminders(reminders).length, 6);
+  const many = Array.from({ length: 11 }, (_, i) => ({ enabled: true, message: String(i + 1) }));
+  assert.equal(normalizeRoutineReminders(many).length, 10);
+  assert.deepEqual(getRoutineReminderMessages(many, "brush", at(18, 0)), many.slice(0, 10).map(item => item.message));
 });
 test("legacy single reminders migrate without losing their settings", () => {
   const legacy = { enabled: true, message: "Night guard", frequency: "evening", eveningStart: "20:30" };

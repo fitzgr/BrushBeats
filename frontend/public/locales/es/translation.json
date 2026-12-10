@@ -419,7 +419,7 @@
       "cutoff": "La tarde comienza a las",
       "remove": "Eliminar recordatorio",
       "add": "Añadir recordatorio",
-      "note": "Hasta cinco recordatorios aparecen juntos al terminar el cepillado. No son notificaciones programadas.",
+      "note": "Se muestran hasta {{limit}} recordatorios de forma cíclica después del cepillado hasta que selecciones Listo o Editar recordatorios. No son notificaciones programadas.",
       "storageOff": "El almacenamiento de sesión está desactivado. Los recordatorios se conservarán hasta recargar o cerrar la página.",
       "edit": "Editar recordatorios",
       "setup": "Configurar recordatorio"

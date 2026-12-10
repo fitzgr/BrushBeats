@@ -421,7 +421,7 @@
       "cutoff": "Evening starts at",
       "remove": "Remove reminder",
       "add": "Add reminder",
-      "note": "Up to five reminders appear together when you finish brushing. These are not scheduled notifications.",
+      "note": "Up to {{limit}} reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications.",
       "storageOff": "Session storage is off. These reminders will last until you reload or close the page.",
       "edit": "Edit reminders",
       "setup": "Set a reminder"

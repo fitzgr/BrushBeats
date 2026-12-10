@@ -125,7 +125,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             {t("settings.routineReminder.add", { defaultValue: "Add reminder" })}
           </button>
         )}
-        <p className="form-note">{t("settings.routineReminder.note", { defaultValue: "Up to ten reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications." })}</p>
+        <p className="form-note">{t("settings.routineReminder.note", { limit: MAX_ROUTINE_REMINDERS, defaultValue: "Up to {{limit}} reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications." })}</p>
         {!storageEnabled && <p className="form-note">{t("settings.routineReminder.storageOff", { defaultValue: "Session storage is off. These reminders will last until you reload or close the page." })}</p>}
       </div>
     </details>

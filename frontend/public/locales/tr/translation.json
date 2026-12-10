@@ -419,7 +419,7 @@
       "cutoff": "Akşam başlangıç saati",
       "remove": "Hatırlatıcıyı kaldır",
       "add": "Hatırlatıcı ekle",
-      "note": "Fırçalamayı bitirdiğinizde en fazla beş hatırlatıcı birlikte görünür. Bunlar zamanlanmış bildirimler değildir.",
+      "note": "Fırçalamadan sonra en fazla {{limit}} hatırlatıcı, Bitti veya Hatırlatıcıları düzenle seçilene kadar sırayla gösterilir. Bunlar zamanlanmış bildirimler değildir.",
       "storageOff": "Oturum depolaması kapalı. Hatırlatıcılar sayfayı yenileyene veya kapatana kadar kalır.",
       "edit": "Hatırlatıcıları düzenle",
       "setup": "Hatırlatıcı ayarla"
