@@ -16,13 +16,13 @@ test("whole-second floss settings survive preference serialization and reload", 
   assert.deepEqual(normalizeFlossingSettings(reloaded), normalizedForSave);
 });
 
-test("legacy half-second timing preferences migrate to the nearest whole second", () => {
+test("fractional timing preferences survive normalization", () => {
   assert.deepEqual(normalizeFlossingSettings({
     flossSecondsPerEdge: 4.5,
     flossFocusAdjustmentSeconds: 2.5
   }), {
-    flossSecondsPerEdge: 5,
-    flossFocusAdjustmentSeconds: 3
+    flossSecondsPerEdge: 4.5,
+    flossFocusAdjustmentSeconds: 2.5
   });
 });
 
@@ -30,8 +30,11 @@ test("legacy half-second timing preferences migrate to the nearest whole second"
 test("first-use pace is four seconds and every saved pace is preserved", () => {
   assert.equal(normalizeFlossingSettings().flossSecondsPerEdge, 4);
   assert.equal(normalizeFlossingSettings({ flossSecondsPerEdge: null }).flossSecondsPerEdge, 4);
-  for (const seconds of [2, 3, 4, 5, 6]) {
+  for (const seconds of [2, 2.1, 3, 3.7, 4, 4.5, 5, 5.9, 6]) {
     const saved = JSON.parse(JSON.stringify(normalizeFlossingSettings({ flossSecondsPerEdge: seconds })));
     assert.equal(normalizeFlossingSettings(saved).flossSecondsPerEdge, seconds);
+    const focus = seconds - 2;
+    const savedFocus = JSON.parse(JSON.stringify(normalizeFlossingSettings({ flossFocusAdjustmentSeconds: focus })));
+    assert.ok(Math.abs(normalizeFlossingSettings(savedFocus).flossFocusAdjustmentSeconds - focus) < 1e-9);
   }
 });

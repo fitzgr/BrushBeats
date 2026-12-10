@@ -4,7 +4,7 @@ import { buildSegments, buildFlossingSegments, buildBrushingSessionTimeline, est
 
 test("floss edge slider uses exact durations, both sides and movement allowances", () => {
   for (const [top,bottom] of [[14,14],[16,16],[0,5],[4,0],[1,1],[0,0]]) {
-    for (const seconds of [2,3,4,6]) {
+    for (const seconds of [2,2.1,3,3.7,4,5.9,6]) {
       for (const extendEnabled of [false,true]) {
         const segments = buildFlossingSegments(buildSegments(top,bottom));
         const timeline = buildBrushingSessionTimeline({segments,secondsPerTooth:seconds,flossing:true,extendEnabled});
@@ -36,16 +36,16 @@ test("focus adjustment adds time only to the selected tooth edges", () => {
   assert.ok(extendedEdges.filter(e => !(e.jaw === "top" && e.mapIndex === 0 && e.surface === "front")).every(e => e.durationSeconds === 3));
 });
 
-test("whole-second slider values retain their existing supported ranges and defaults", () => {
+test("fractional slider values retain their existing supported ranges and defaults", () => {
   assert.equal(normalizeFlossEdgeSeconds(undefined),4);
   assert.equal(normalizeFlossEdgeSeconds(null),4);
   assert.equal(normalizeFlossEdgeSeconds(3),3);
-  assert.equal(normalizeFlossEdgeSeconds(4.26),4);
-  assert.equal(normalizeFlossEdgeSeconds(2.5),3);
+  assert.equal(normalizeFlossEdgeSeconds(4.26),4.3);
+  assert.equal(normalizeFlossEdgeSeconds(2.5),2.5);
   assert.equal(normalizeFlossEdgeSeconds(100),6);
   assert.equal(normalizeFlossEdgeSeconds(-1),2);
   assert.equal(normalizeFlossFocusAdjustmentSeconds(undefined),2);
-  assert.equal(normalizeFlossFocusAdjustmentSeconds(2.5),3);
+  assert.equal(normalizeFlossFocusAdjustmentSeconds(2.5),2.5);
   assert.equal(normalizeFlossFocusAdjustmentSeconds(100),5);
   assert.equal(normalizeFlossFocusAdjustmentSeconds(-1),0);
   assert.equal(estimateFlossingBaseSeconds(14,14,3),182);
@@ -84,6 +84,22 @@ test("flossing snakes between jaws on the same side for every rotating start", (
           }
         }
       }
+    }
+  }
+});
+
+test("fractional focus time adds only to selected sides in either Extend mode", () => {
+  const segments = buildFlossingSegments(buildSegments(14,14));
+  const focusModes = new Map([["top:0","front"]]);
+  for (const extendEnabled of [false,true]) {
+    for (const adjustment of [0,0.1,1.4,2.5,4.9,5]) {
+      const timeline = buildBrushingSessionTimeline({segments,secondsPerTooth:3.7,flossing:true,focusModes,flossFocusAdjustmentSeconds:adjustment,extendEnabled});
+      const edges = timeline.filter(e => e.type === "tooth");
+      const focused = edges.filter(e => e.jaw === "top" && e.mapIndex === 0 && e.surface === "front");
+      assert.equal(focused.length,1);
+      assert.equal(focused[0].durationSeconds,Math.round((3.7 + adjustment) * 10) / 10);
+      assert.ok(edges.filter(e => e !== focused[0]).every(e => e.durationSeconds === 3.7));
+      assert.ok(Math.abs(timeline.at(-1).endsAt - estimateFlossingBaseSeconds(14,14,3.7) - adjustment) < 1e-8);
     }
   }
 });

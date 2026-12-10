@@ -3,22 +3,22 @@ export const DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS = 2;
 
 export function normalizeFlossFocusAdjustmentSeconds(value) {
   const numeric = value == null || value === "" ? DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS : Number(value);
-  return Number.isFinite(numeric) ? Math.max(0, Math.min(5, Math.round(numeric))) : DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS;
+  return Number.isFinite(numeric) ? Math.max(0, Math.min(5, Math.round(numeric * 10) / 10)) : DEFAULT_FLOSS_FOCUS_ADJUSTMENT_SECONDS;
 }
 export const FLOSS_MOVE_SECONDS = 0.5;
 export const FLOSS_JAW_SECONDS = 1;
 
 export function normalizeFlossEdgeSeconds(value) {
   const numeric = value == null || value === "" ? DEFAULT_FLOSS_EDGE_SECONDS : Number(value);
-  return Number.isFinite(numeric) ? Math.max(2, Math.min(6, Math.round(numeric))) : DEFAULT_FLOSS_EDGE_SECONDS;
+  return Number.isFinite(numeric) ? Math.max(2, Math.min(6, Math.round(numeric * 10) / 10)) : DEFAULT_FLOSS_EDGE_SECONDS;
 }
 
 export function estimateFlossingBaseSeconds(top, bottom, edgeSeconds) {
   const upper = Math.max(0, Math.floor(Number(top) || 0));
   const lower = Math.max(0, Math.floor(Number(bottom) || 0));
-  return (upper + lower) * 2 * normalizeFlossEdgeSeconds(edgeSeconds)
+  return Math.round(((upper + lower) * 2 * normalizeFlossEdgeSeconds(edgeSeconds)
     + (Math.max(0, upper - 1) + Math.max(0, lower - 1)) * FLOSS_MOVE_SECONDS
-    + (upper && lower ? FLOSS_JAW_SECONDS : 0);
+    + (upper && lower ? FLOSS_JAW_SECONDS : 0)) * 10) / 10;
 }
 
 function splitArch(count) {
@@ -262,7 +262,7 @@ function resolveToothDurations(segments, secondsPerTooth, options = {}) {
     return weightedEntries.map((entry) => ({
       ...entry,
       quadrantIndex: getQuadrantIndex(entry.segmentIndex),
-      durationSeconds: normalizeFlossEdgeSeconds(secondsPerTooth) + (entry.weight > 1 ? entry.weight - 1 : 0)
+      durationSeconds: Math.round((normalizeFlossEdgeSeconds(secondsPerTooth) + Math.max(0, entry.weight - 1)) * 10) / 10
     }));
   }
 
@@ -320,6 +320,7 @@ export function buildTimeline(segments, secondsPerTooth, transitionBufferSeconds
   const beatsPerMinute = Number(options.beatsPerMinute || options.bpm || 0);
   const hasBeatRate = Number.isFinite(beatsPerMinute) && beatsPerMinute > 0;
   let toothCursor = 0;
+  const endAt = (duration) => options.flossing ? Math.round((cursor + duration) * 10) / 10 : cursor + duration;
 
   segments.forEach((segment, segmentIndex) => {
     segment.mapIndices.forEach((mapIndex, toothIndex) => {
@@ -338,12 +339,12 @@ export function buildTimeline(segments, secondsPerTooth, transitionBufferSeconds
         segmentSize: segment.mapIndices.length,
         quadrantIndex: toothTiming.quadrantIndex,
         startsAt: cursor,
-        endsAt: cursor + durationSeconds,
+        endsAt: endAt(durationSeconds),
         durationSeconds,
         durationBeats: hasBeatRate ? (durationSeconds * beatsPerMinute) / 60 : null,
         weight: toothTiming.weight || 1
       });
-      cursor += durationSeconds;
+      cursor = endAt(durationSeconds);
       toothCursor += 1;
     });
 
@@ -364,9 +365,9 @@ export function buildTimeline(segments, secondsPerTooth, transitionBufferSeconds
         transitionOrder,
         transitionCue: transitionPrompt.cue,
         startsAt: cursor,
-        endsAt: cursor + transitionPrompt.seconds
+        endsAt: endAt(transitionPrompt.seconds)
       });
-      cursor += transitionPrompt.seconds;
+      cursor = endAt(transitionPrompt.seconds);
     }
   });
 
