@@ -238,7 +238,7 @@ function BPMCalculator({
           },
           {
             ...FLOSSING_SLIDERS[1],
-            label: "Focus Areas time adjustment",
+            label: "Focus Sides time adjustment",
             value: flossFocusAdjustmentSeconds,
             onChange: onFlossFocusAdjustmentSecondsChange
           }
@@ -280,7 +280,7 @@ function BPMCalculator({
                 <span className="floss-slider-help">{t("settings.flossSuggestedPace", { defaultValue: "Brush Beats suggested pace: {{seconds}} seconds per tooth edge. Choose a comfortable pace.", seconds: DEFAULT_FLOSS_EDGE_SECONDS })}</span>
               )}
               {setting.id === "floss-focus" && (
-                <span className="floss-slider-help">Additional time applies only to the selected tooth edges marked as Focus Areas.</span>
+                <span className="floss-slider-help">Additional time applies only to the selected tooth edges marked as Focus Sides.</span>
               )}
             </div>
           );

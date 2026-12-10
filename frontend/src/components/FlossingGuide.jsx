@@ -44,7 +44,7 @@ export default function FlossingGuide({ topTeeth = 0, bottomTeeth = 0, modes = {
           </div>
         ))}
       </div>
-      {teeth.length === 0 && <p role="status">Add teeth in the Teeth tab to select flossing focus areas.</p>}
+      {teeth.length === 0 && <p role="status">Add teeth in the Teeth tab to select flossing focus sides.</p>}
       {active && (
         <div style={{ maxWidth: 440, margin: "1rem auto" }}>
           <svg viewBox="0 0 400 200" role="img" aria-label={`Tooth diagram showing ${(modes[active.key] || "none").replaceAll("-", " ")} focus for ${active.label}`} style={{ width: "100%", height: "auto" }}>
@@ -63,7 +63,7 @@ export default function FlossingGuide({ topTeeth = 0, bottomTeeth = 0, modes = {
             <text x="115" y="193" textAnchor="middle" fontSize="15" fill="#214d56">Left</text>
             <text x="280" y="193" textAnchor="middle" fontSize="15" fill="#214d56">Right</text>
           </svg>
-          <p style={{ textAlign: "center" }}>Blue dashed line: floss path. Orange: selected focus area (schematic).</p>
+          <p style={{ textAlign: "center" }}>Blue dashed line: floss path. Orange: selected focus side (schematic).</p>
         </div>
       )}
       {active && (

@@ -1653,10 +1653,10 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, sha
             <section className="brush-focus-editor" role="dialog" aria-modal="true" aria-labelledby="brush-focus-editor-title">
               <div className="brush-focus-editor-heading">
                 <div>
-                  <span className="brush-focus-editor-eyebrow">{isFlossing ? "Adjust flossing focus areas" : "Adjust brushing time"}</span>
+                  <span className="brush-focus-editor-eyebrow">{isFlossing ? "Adjust flossing focus sides" : "Adjust brushing time"}</span>
                   <h3 id="brush-focus-editor-title">{focusEditorTooth.label}</h3>
                 </div>
-                <span className="brush-focus-editor-badge">{isFlossing ? "Focus Areas" : extendEnabled ? "Extend focus" : "1.5x focus"}</span>
+                <span className="brush-focus-editor-badge">{isFlossing ? "Focus Sides" : extendEnabled ? "Extend focus" : "1.5x focus"}</span>
               </div>
               <p>{isFlossing ? "Choose the tooth sides to focus on. Wrap floss in a C-shape around each tooth." : extendEnabled ? "Choose surfaces to revisit after the full-mouth pass." : "Choose which surfaces should receive extra brushing time."}</p>
               {renderFocusEditorContext()}
@@ -1670,7 +1670,7 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, sha
                     onClick={() => setPendingFocusMode(mode)}
                   >
                     <strong>{isFlossing ? ({none:"None",front:"Left Side",back:"Right Side",both:"Both"}[mode]) : getHygienistModeLabel(mode) || "None"}</strong>
-                    <span>{isFlossing ? (mode === "none" ? "Standard flossing time" : "Wrap around tooth · focus area") : mode === "none" ? "Use standard time" : extendEnabled ? "Repeat this surface in Extend" : "Add extra time"}</span>
+                    <span>{isFlossing ? (mode === "none" ? "Standard flossing time" : "Wrap around tooth · focus side") : mode === "none" ? "Use standard time" : extendEnabled ? "Repeat this surface in Extend" : "Add extra time"}</span>
                   </button>
                 ))}
               </div>
