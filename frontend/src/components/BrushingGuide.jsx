@@ -1511,7 +1511,8 @@ function BrushingGuide({ timer, brushingPhase, values, bpmData, selectedBpm, sha
                <label className="brush-start-rotation-toggle-row brain-challenge-copy">
                  <input
                    type="checkbox"
-                   checked={Boolean(brainChallengeEnabled)}
+                   checked={!isFlossing && Boolean(brainChallengeEnabled)}
+                   disabled={isFlossing}
                    onChange={(event) => onBrainChallengeEnabledChange?.(event.target.checked)}
                  />
                  <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); onBrainChallengeInfoClick?.(); }}>Alternate</button>

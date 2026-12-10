@@ -4,6 +4,7 @@ import BPMCalculator from "./components/BPMCalculator";
 import { getRoutineReminderMessages, normalizeRoutineReminders } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
+import { BRUSH_START_SEQUENCE, nextRotatingStart } from "./lib/rotatingStart";
 import { getNextGuideStepAfterCompletion } from "./lib/guideWorkflow";
 import { clearPersistedPhase2Data, loadPersistedAppState } from "./db/appStateService";
 import { loadHouseholdOverview, switchActiveHouseholdUser } from "./db/householdOverviewService";
@@ -85,16 +86,7 @@ const BRUSH_DURATION_OPTIONS = [90, 120, 150, 180];
 const START_DELAY_SECONDS = 5;
 const ROTATING_START_CUE_MS = 2000;
 const ROTATING_START_DELAY_SECONDS = 3 * ROTATING_START_CUE_MS / 1000;
-const ROTATING_START_SEGMENT_SEQUENCE = [
-  "back-top-left",
-  "front-top-left",
-  "back-top-right",
-  "front-top-right",
-  "back-bottom-left",
-  "front-bottom-left",
-  "back-bottom-right",
-  "front-bottom-right"
-];
+const ROTATING_START_SEGMENT_SEQUENCE = BRUSH_START_SEQUENCE;
 const YOUTUBE_VIDEO_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
 const HYGIENIST_FOCUS_MODES = ["none", "front", "back", "both"];
 
@@ -1766,10 +1758,9 @@ function App() {
 
   function prepareNextSessionStartSegment() {
     if (rotatingStartEnabled) {
-      const safeIndex = clampValue(Math.floor(Number(rotatingStartIndex) || 0), 0, ROTATING_START_SEGMENT_SEQUENCE.length - 1);
-      const nextStartSegmentKey = ROTATING_START_SEGMENT_SEQUENCE[safeIndex];
-      setSessionStartSegmentKey(nextStartSegmentKey);
-      setRotatingStartIndex((safeIndex + 1) % ROTATING_START_SEGMENT_SEQUENCE.length);
+      const { segmentKey, nextIndex } = nextRotatingStart(rotatingStartIndex, isFlossing);
+      setSessionStartSegmentKey(segmentKey);
+      setRotatingStartIndex(nextIndex);
       return;
     }
 
@@ -2421,7 +2412,7 @@ function App() {
       setShowFlossingHandoff(false);
       setCompletedReminder(null);
       prepareNextSessionStartSegment();
-      if (brainChallengeEnabled) {
+      if (!isFlossing && brainChallengeEnabled) {
         const challengeHand = brainChallengeNextHand === "left" ? "left" : "right";
         setSessionBrushingHand(challengeHand);
         setBrainChallengeNextHand(challengeHand === "right" ? "left" : "right");
@@ -3107,8 +3098,13 @@ function App() {
           <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="rotating-start-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setRotatingStartInfoOpen(false)}>×</button>
             <h3 id="rotating-start-title">Rotate starting tooth</h3>
-            <p>Balanced brushing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
-            <p>When enabled, Brush Beats rotates through eight starting positions: top or bottom, left or right, and outside or inside. Across sessions, every part of the mouth gets a turn as the starting area.</p>
+            {isFlossing ? (<>
+              <p>Balanced flossing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
+              <p>When enabled, Brush Beats rotates through four starting areas: top left, top right, bottom left and bottom right. Across sessions, each area gets a turn as the starting area.</p>
+            </>) : (<>
+              <p>Balanced brushing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
+              <p>When enabled, Brush Beats rotates through eight starting positions: top or bottom, left or right, and outside or inside. Across sessions, every part of the mouth gets a turn as the starting area.</p>
+            </>)}
           </section>
         </div>
       )}
@@ -3118,7 +3114,7 @@ function App() {
           <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="extend-info-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setExtendInfoOpen(false)}>×</button>
             <h3 id="extend-info-title">{isFlossing ? "Focus Areas: how flossing time changes" : "Extend: how brushing time changes"}</h3>
-            {isFlossing ? (<><p><strong>Standard (Extend off):</strong> Every edge receives your selected time; focus sides receive 1.5× that time without shortening other edges.</p><p><strong>Extend on:</strong> Floss all selected tooth sides during the standard pass, then revisit marked focus areas. The additional pass increases the total session time so you can wrap the floss around each tooth.</p><p>The Extend checkbox controls the extra pass; Focus Areas identifies the tooth sides receiving that attention.</p></>) : (<><p><strong>Standard (Extend off):</strong> Your entire brushing session fits the time you selected. Hygienist-highlighted surfaces get about 1.5× the attention, so other surfaces receive a little less time.</p>
+            {isFlossing ? (<><p><strong>Standard (Extend off):</strong> Every edge receives your selected flossing time. Marked focus sides receive the additional seconds you specify using the Focus Areas time adjustment, without shortening other edges.</p><p><strong>Extend on:</strong> Floss all selected tooth sides during the standard pass, then revisit marked focus areas. The additional pass increases the total session time so you can wrap the floss around each tooth.</p><p>The Extend checkbox controls the extra pass; Focus Areas identifies the tooth sides receiving that attention.</p></>) : (<><p><strong>Standard (Extend off):</strong> Your entire brushing session fits the time you selected. Hygienist-highlighted surfaces get about 1.5× the attention, so other surfaces receive a little less time.</p>
             <p><strong>Extend on:</strong> First, every tooth surface gets an equal share of your selected brushing time. After the full-mouth pass, Brush Beats returns only to the highlighted surfaces and gives each the same brushing time again.</p>
             <p>Extend adds that focused second pass <strong>after</strong> your selected time. A two- or three-second starting cue shows the nearest highlighted tooth on the finishing jaw first, when available; short brush-move pauses are added when highlighted surfaces are apart, with more time for top-to-bottom moves. Rotate starting tooth also changes the starting order of this pass.</p></>)}
           </section>
@@ -3148,9 +3144,11 @@ function App() {
         <div className="brain-challenge-backdrop" role="presentation" onClick={() => setBrainChallengeInfoOpen(false)}>
           <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-labelledby="brain-challenge-title" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="brain-challenge-close" aria-label="Close" onClick={() => setBrainChallengeInfoOpen(false)}>×</button>
-            <h3 id="brain-challenge-title">Alternate: starting hand</h3>
-            <p>Break up your usual brushing pattern by alternating which hand you start with each session. Using your non-dominant hand can make a familiar task feel novel and challenge coordination and attention.</p>
-            <p>When enabled, Brush Beats switches your starting hand between left and right each new session and shows the starting hand before brushing begins. When disabled, your regular saved hand is used.</p>
+            <h3 id="brain-challenge-title">{isFlossing ? "Alternate: standing by" : "Alternate: starting hand"}</h3>
+            {!isFlossing && (<>
+              <p>Break up your usual brushing pattern by alternating which hand you start with each session. Using your non-dominant hand can make a familiar task feel novel and challenge coordination and attention.</p>
+              <p>When enabled, Brush Beats switches your starting hand between left and right each new session and shows the starting hand before brushing begins. When disabled, your regular saved hand is used.</p>
+            </>)}
           </section>
         </div>
       )}
@@ -3329,7 +3327,8 @@ function App() {
                   <label className="brush-start-rotation-toggle-row brain-challenge-copy">
                     <input
                       type="checkbox"
-                      checked={Boolean(brainChallengeEnabled)}
+                      checked={!isFlossing && Boolean(brainChallengeEnabled)}
+                      disabled={isFlossing}
                       onChange={(event) => setBrainChallengeEnabled(event.target.checked)}
                     />
                     <button type="button" className="brain-challenge-info-link" onClick={(event) => { event.preventDefault(); setBrainChallengeInfoOpen(true); }}>
@@ -3372,7 +3371,7 @@ function App() {
                 rotatingStartCueMs={ROTATING_START_CUE_MS}
                 sessionStartSegmentKey={sessionStartSegmentKey}
                 brushingHand={sessionBrushingHand || brushingHand}
-                showStartingHandCue={brainChallengeEnabled}
+                showStartingHandCue={!isFlossing && brainChallengeEnabled}
                 brushType={brushType}
                 hideIntro
                 onCueChange={setBrushControlCue}
