@@ -12,6 +12,8 @@ const defaultBasePath = repositoryName ? `/${repositoryName}/` : '/BrushBeats/'
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || defaultBasePath,
+  // App modes use query parameters. Missing paths should return HTTP 404.
+  appType: 'mpa',
   plugins: [react()],
   define: {
     __APP_VERSION__: JSON.stringify(version),

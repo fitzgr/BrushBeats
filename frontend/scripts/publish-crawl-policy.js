@@ -25,9 +25,26 @@ if (app.includes('getRoutineReminderEntries') && app.includes('routineReminders'
   features.push('Configure reminders to display after a routine.');
 }
 
-const robots = isProduction
-  ? 'User-agent: *\nAllow: /\n\nSitemap: ' + origin + '/sitemap.xml\n'
-  : 'User-agent: *\nDisallow: /\n';
+const userInitiatedAgents = ['ChatGPT-User', 'Claude-User', 'Perplexity-User', 'Meta-ExternalFetcher'];
+const trainingCrawlers = [
+  'Amazonbot', 'Applebot-Extended', 'Bytespider', 'CCBot', 'ClaudeBot',
+  'Google-Extended', 'GPTBot', 'Meta-ExternalAgent',
+];
+const robotsGroup = (agents, directive) => [
+  ...agents.map(agent => 'User-agent: ' + agent),
+  directive + ': /',
+].join('\n');
+
+// A named group takes precedence over the wildcard. Keep unknown crawlers
+// opted out on development and explicitly allow known user-initiated agents.
+const robots = [
+  robotsGroup(['*'], isProduction ? 'Allow' : 'Disallow'),
+  robotsGroup(userInitiatedAgents, 'Allow'),
+  ...(isProduction ? [
+    robotsGroup(trainingCrawlers, 'Disallow'),
+    'Sitemap: ' + origin + '/sitemap.xml',
+  ] : []),
+].join('\n\n') + '\n';
 write('robots.txt', robots);
 
 // The SPA has one canonical public entry point. Do not invent separate URLs for
