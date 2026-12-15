@@ -388,6 +388,7 @@ function App() {
   const [activeHouseholdUser, setActiveHouseholdUser] = useState(null);
   const reminderStorageKey = `brushbeats:routine-reminder:v1:${import.meta.env.BASE_URL}`;
   const reminderSpeedStorageKey = `brushbeats:reminder-speed:v1:${import.meta.env.BASE_URL}`;
+  const reminderSpeechStorageKey = `brushbeats:reminder-speech:v1:${import.meta.env.BASE_URL}`;
   const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
   const [routineReminders, setRoutineReminders] = useState(() => {
     if (storageConsent !== "granted") return {};
@@ -414,6 +415,22 @@ function App() {
     if (storageConsent !== "granted") return;
     try { window.localStorage.setItem(reminderSpeedStorageKey, JSON.stringify(reminderSpeeds)); } catch { /* in-memory fallback */ }
   }, [reminderSpeeds, reminderSpeedStorageKey, storageConsent]);
+  const [reminderSpeechPreferences, setReminderSpeechPreferences] = useState(() => {
+    if (storageConsent !== "granted") return {};
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(reminderSpeechStorageKey) || "{}");
+      return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    } catch { return {}; }
+  });
+  const reminderSpeechEnabled = reminderSpeechPreferences[reminderProfileKey] === true;
+  const reminderSpeechSupported = typeof window !== "undefined" && Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  function changeReminderSpeechEnabled(value) {
+    setReminderSpeechPreferences(current => ({ ...current, [reminderProfileKey]: Boolean(value) }));
+  }
+  useEffect(() => {
+    if (storageConsent !== "granted") return;
+    try { window.localStorage.setItem(reminderSpeechStorageKey, JSON.stringify(reminderSpeechPreferences)); } catch { /* in-memory fallback */ }
+  }, [reminderSpeechPreferences, reminderSpeechStorageKey, storageConsent]);
   const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
   const [completedReminder, setCompletedReminder] = useState(null);
   const [reminderDismissed, setReminderDismissed] = useState(false);
@@ -1248,9 +1265,11 @@ function App() {
     const nextStatus = setStorageConsent(false);
     setStorageConsentState(nextStatus);
     setRoutineReminders({});
+    setReminderSpeechPreferences({});
     setCompletedReminder(null);
     try {
       window.localStorage.removeItem(reminderStorageKey);
+      window.localStorage.removeItem(reminderSpeechStorageKey);
     } catch {
       // Browser storage may be unavailable.
     }
@@ -2626,12 +2645,69 @@ function App() {
     const timeout = window.setTimeout(() => setReminderReady(true), 1500);
     return () => window.clearTimeout(timeout);
   }, [brushingPhase, completedReminder, reminderDismissed, reminderProfileKey]);
+  const activeReminder = reminderShowing ? completionReminders[reminderIndex % completionReminders.length] : null;
+  const activeReminderNumber = activeReminder?.reminderNumber ?? null;
+  const activeReminderMessage = activeReminder?.message ?? "";
+  const reminderSpeechLanguage = i18n.language || i18n.resolvedLanguage || "en";
   useEffect(() => {
-    if (!reminderShowing || completionReminders.length < 2) return undefined;
-    const timeout = window.setTimeout(() => setReminderIndex(i => (i + 1) % completionReminders.length), reminderDisplaySeconds * 1000);
-    return () => window.clearTimeout(timeout);
-  }, [reminderShowing, reminderIndex, completionReminders.length, reminderDisplaySeconds]);
-  const activeReminderNumber = reminderShowing ? completionReminders[reminderIndex % completionReminders.length]?.reminderNumber : null;
+    if (!reminderShowing || !activeReminderMessage) return undefined;
+    let disposed = false;
+    let displayElapsed = false;
+    let speechFinished = !reminderSpeechEnabled || !reminderSpeechSupported;
+    let advanced = false;
+    let utterance = null;
+    let watchdog = null;
+    const maybeAdvance = () => {
+      if (disposed || advanced || !displayElapsed || !speechFinished || completionReminders.length < 2) return;
+      advanced = true;
+      setReminderIndex(i => (i + 1) % completionReminders.length);
+    };
+    const finishSpeech = () => {
+      if (disposed) return;
+      speechFinished = true;
+      if (watchdog !== null) window.clearTimeout(watchdog);
+      maybeAdvance();
+    };
+    const timeout = window.setTimeout(() => {
+      displayElapsed = true;
+      maybeAdvance();
+    }, reminderDisplaySeconds * 1000);
+    if (!speechFinished) {
+      try {
+        const synthesis = window.speechSynthesis;
+        utterance = new window.SpeechSynthesisUtterance(activeReminderMessage);
+        utterance.lang = reminderSpeechLanguage;
+        const language = reminderSpeechLanguage.toLowerCase().replaceAll("_", "-");
+        const primaryLanguage = language.split("-")[0];
+        const voices = synthesis.getVoices().filter(voice => voice.lang.toLowerCase().split("-")[0] === primaryLanguage);
+        const exact = voice => voice.lang.toLowerCase() === language;
+        const chosenVoice = voices.find(voice => voice.localService && exact(voice))
+          || voices.find(voice => voice.localService)
+          || voices.find(exact)
+          || voices[0];
+        if (chosenVoice) utterance.voice = chosenVoice;
+        utterance.onend = finishSpeech;
+        utterance.onerror = finishSpeech;
+        // Keep the visual reminder usable even if the browser never reports speech completion.
+        watchdog = window.setTimeout(() => {
+          if (disposed) return;
+          synthesis.cancel();
+          finishSpeech();
+        }, 30000);
+        synthesis.speak(utterance);
+      } catch { finishSpeech(); }
+    }
+    return () => {
+      disposed = true;
+      window.clearTimeout(timeout);
+      if (watchdog !== null) window.clearTimeout(watchdog);
+      if (utterance) {
+        utterance.onend = null;
+        utterance.onerror = null;
+        try { if (!speechFinished) window.speechSynthesis.cancel(); } catch { /* browser speech unavailable */ }
+      }
+    };
+  }, [reminderShowing, reminderIndex, activeReminderNumber, activeReminderMessage, completionReminders.length, reminderDisplaySeconds, reminderSpeechEnabled, reminderSpeechSupported, reminderSpeechLanguage, completedReminder]);
   useEffect(() => {
     if (!activeReminderNumber || !completedReminder) return;
     if (trackedReminderSlots.current.completion !== completedReminder) {
@@ -3187,6 +3263,9 @@ function App() {
                 settings={normalizeRoutineReminders(routineReminder)}
                 displaySeconds={reminderDisplaySeconds}
                 onDisplaySecondsChange={changeReminderDisplaySeconds}
+                speechEnabled={reminderSpeechEnabled}
+                speechSupported={reminderSpeechSupported}
+                onSpeechEnabledChange={changeReminderSpeechEnabled}
                 onChange={changeRoutineReminder}
                 startOpen={reminderSettingsOpen}
                 storageEnabled={storageConsent === "granted"}
