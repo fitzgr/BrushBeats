@@ -109,11 +109,11 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
       <div ref={listRef} className="routine-reminder-settings-fields">
         <div style={{display:"block",width:"100%",maxWidth:"24rem"}}>
-          <label htmlFor="reminder-display-seconds">Reminder display time: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></label>
+          <label htmlFor="reminder-display-seconds">{speechEnabled && speechSupported ? "Pause between spoken reminders" : "Reminder display time"}: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></label>
           <span className="tooth-range-shell">
             <input id="reminder-display-seconds" className="tooth-range-input" type="range" min={MIN_REMINDER_DISPLAY_SECONDS} max={MAX_REMINDER_DISPLAY_SECONDS} step="1" value={displaySeconds}
               onChange={event => onDisplaySecondsChange?.(Number(event.target.value))}
-              aria-label="Seconds per reminder" />
+              aria-label={speechEnabled && speechSupported ? "Seconds of silence between spoken reminders" : "Seconds per reminder"} />
             <span className="tooth-range-ticks" aria-hidden="true">
               {REMINDER_DISPLAY_MARKS.map(seconds => <span key={seconds} className={`tooth-range-tick${displaySeconds === seconds ? " selected" : ""}`} style={{left: `${(seconds - MIN_REMINDER_DISPLAY_SECONDS) / (MAX_REMINDER_DISPLAY_SECONDS - MIN_REMINDER_DISPLAY_SECONDS) * 100}%`}} />)}
             </span>
@@ -121,7 +121,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           <div className="floss-slider-scale" aria-label="Reminder display time shortcuts">
             {REMINDER_DISPLAY_MARKS.map(seconds => <button key={seconds} type="button" className={`floss-slider-mark-button${displaySeconds === seconds ? " selected" : ""}`} style={{left: `${(seconds - MIN_REMINDER_DISPLAY_SECONDS) / (MAX_REMINDER_DISPLAY_SECONDS - MIN_REMINDER_DISPLAY_SECONDS) * 100}%`, minWidth: 0, paddingInline: 0}} aria-label={`${seconds} seconds per reminder`} aria-pressed={displaySeconds === seconds} onClick={() => onDisplaySecondsChange?.(seconds)}>{seconds}</button>)}
           </div>
-          <small>Each visual-only reminder stays visible for this long before the next one appears. Spoken reminders advance when speech finishes.</small>
+          <small>{speechEnabled && speechSupported ? "After each reminder finishes speaking, wait this long before speaking the next unfinished reminder (or repeating the last one)." : "Each visual-only reminder stays visible for this long before the next one appears."}</small>
         </div>
         {settings.length > 1 && <small>{t("settings.routineReminder.reorderHint", { defaultValue: "Drag a reminder by its handle or use the up and down buttons to change its order." })}</small>}
         <span role="status" aria-live="polite" style={{ fontSize: ".85rem" }}>{orderFeedback}</span>
@@ -216,9 +216,9 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           <span>{t("settings.routineReminder.speak", { defaultValue: "Speak reminders aloud" })}</span>
         </label>
         <small>{speechSupported
-          ? t("settings.routineReminder.speechHint", { defaultValue: "When on, reminder messages are read aloud in your selected language and advance as soon as speaking finishes, regardless of the display timer. When off, reminders are shown only." })
+          ? t("settings.routineReminder.speechHint", { defaultValue: "When on, each reminder is read aloud in your selected language, followed by the configured silent pause. Unfinished reminders repeat until marked complete or dismissed. When off, reminders are shown only." })
           : t("settings.routineReminder.speechUnavailable", { defaultValue: "Speech is unavailable in this browser. Reminders will still be shown." })}</small>
-        <p className="form-note">{t("settings.routineReminder.note", { limit: MAX_ROUTINE_REMINDERS, defaultValue: "Up to {{limit}} reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications." })}</p>
+        <p className="form-note">{t("settings.routineReminder.note", { limit: MAX_ROUTINE_REMINDERS, defaultValue: "Up to {{limit}} reminders cycle after brushing. Mark each complete to stop repeating it, or select Done or Edit reminders to close the list. These are not scheduled notifications." })}</p>
         {!storageEnabled && <p className="form-note">{t("settings.routineReminder.storageOff", { defaultValue: "Session storage is off. These reminders will last until you reload or close the page." })}</p>}
       </div>
     </details>
