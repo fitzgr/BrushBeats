@@ -2657,23 +2657,21 @@ function App() {
     let advanced = false;
     let utterance = null;
     let watchdog = null;
-    const maybeAdvance = () => {
-      if (disposed || advanced || !speechFinished || completionReminders.length < 2) return;
-      advanced = true;
-      setReminderIndex(i => (i + 1) % completionReminders.length);
-    };
-    const finishSpeech = () => {
-      if (disposed) return;
-      speechFinished = true;
-      if (watchdog !== null) window.clearTimeout(watchdog);
-      maybeAdvance();
-    };
-    const visualFallback = () => {
+    const scheduleAdvance = (repeatSingle = false) => {
       if (disposed || timeout !== null) return;
       speechFinished = true;
       if (watchdog !== null) window.clearTimeout(watchdog);
-      timeout = window.setTimeout(maybeAdvance, reminderDisplaySeconds * 1000);
+      if (!repeatSingle && completionReminders.length < 2) return;
+      timeout = window.setTimeout(() => {
+        if (disposed || advanced) return;
+        advanced = true;
+        // Keep the counter increasing: modulo is used when selecting the
+        // visible reminder, so even one outstanding reminder can speak again.
+        setReminderIndex(i => i + 1);
+      }, reminderDisplaySeconds * 1000);
     };
+    const finishSpeech = () => scheduleAdvance(true);
+    const visualFallback = () => scheduleAdvance(false);
     if (speechFinished) {
       visualFallback();
     } else {
@@ -2695,6 +2693,9 @@ function App() {
         // Keep the visual reminder usable even if the browser never reports speech completion.
         watchdog = window.setTimeout(() => {
           if (disposed) return;
+          // Detach callbacks before cancelling a stalled utterance.
+          utterance.onend = null;
+          utterance.onerror = null;
           synthesis.cancel();
           visualFallback();
         }, 60000);
