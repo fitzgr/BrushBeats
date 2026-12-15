@@ -8,6 +8,60 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
   const [drafts, setDrafts] = useState({});
+  const dragRef = useRef(null);
+  const [dragPreview, setDragPreview] = useState(null);
+  const [orderFeedback, setOrderFeedback] = useState("");
+  const listRef = useRef(null);
+
+  const moveReminder = (from, to) => {
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from === to ||
+        from < 0 || to < 0 || from >= settings.length || to >= settings.length) return;
+    const order = settings.map((_, index) => index);
+    order.splice(to, 0, order.splice(from, 1)[0]);
+    const remap = current => Object.fromEntries(order.flatMap((oldIndex, newIndex) =>
+      Object.prototype.hasOwnProperty.call(current, oldIndex) ? [[newIndex, current[oldIndex]]] : []));
+    const result = onChange(order.map(index => settings[index]));
+    setDrafts(remap);
+    setFeedback(remap);
+    setOrderFeedback(result === "saved"
+      ? t("settings.routineReminder.orderSaved", { defaultValue: "Reminder order saved on this device." })
+      : t("settings.routineReminder.orderApplied", { defaultValue: "Reminder order applied for this visit (not saved)." }));
+  };
+
+  const targetAt = (event) => {
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-reminder-index]");
+    return row && listRef.current?.contains(row) ? Number(row.dataset.reminderIndex) : null;
+  };
+
+  const startDrag = (event, index) => {
+    if (!event.isPrimary || event.button !== 0 || settings.length < 2) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { index, pointerId: event.pointerId };
+    setDragPreview({ from: index, to: index });
+    setOrderFeedback("");
+  };
+
+  const updateDrag = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.clientY < 64) window.scrollBy(0, -16);
+    else if (event.clientY > window.innerHeight - 64) window.scrollBy(0, 16);
+    setDragPreview({ from: drag.index, to: targetAt(event) });
+  };
+
+  const finishDrag = (event, cancelled = false) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragPreview(null);
+    if (!cancelled) {
+      const target = targetAt(event);
+      if (target !== null) moveReminder(drag.index, target);
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
   const draftFor = (index) => drafts[index] || settings[index];
   const isDirty = (index) => JSON.stringify(draftFor(index)) !== JSON.stringify(settings[index]);
   const edit = (index, patch) => {
@@ -53,7 +107,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
       }}
     >
       <summary ref={summaryRef}>{t("settings.routineReminder.title", { defaultValue: "After-routine reminders" })}</summary>
-      <div className="routine-reminder-settings-fields">
+      <div ref={listRef} className="routine-reminder-settings-fields">
         <div style={{display:"block",width:"100%",maxWidth:"24rem"}}>
           <label htmlFor="reminder-display-seconds">Reminder display time: <strong>{displaySeconds} {displaySeconds === 1 ? "second" : "seconds"}</strong></label>
           <span className="tooth-range-shell">
@@ -69,9 +123,33 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           </div>
           <small>Each visual-only reminder stays visible for this long before the next one appears. Spoken reminders advance when speech finishes.</small>
         </div>
+        {settings.length > 1 && <small>{t("settings.routineReminder.reorderHint", { defaultValue: "Drag a reminder by its handle or use the up and down buttons to change its order." })}</small>}
+        <span role="status" aria-live="polite" style={{ fontSize: ".85rem" }}>{orderFeedback}</span>
         {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
-          <fieldset key={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box" }}>
+          <fieldset key={index} data-reminder-index={index} className="routine-reminder-settings-fields" style={{ minWidth: 0, width: "100%", boxSizing: "border-box", opacity: dragPreview?.from === index ? 0.65 : 1, outline: dragPreview?.to === index && dragPreview.from !== index ? "2px solid currentColor" : undefined, outlineOffset: "2px" }}>
             <legend>{t("settings.routineReminder.number", { defaultValue: "Reminder {{number}}", number: index + 1 })}</legend>
+            {settings.length > 1 && (
+              <div style={{ display: "flex", gap: ".4rem", alignItems: "center", justifyContent: "flex-end" }}>
+                <button type="button" className="action-btn secondary" style={{ touchAction: "none", userSelect: "none", cursor: dragPreview?.from === index ? "grabbing" : "grab", minHeight: "44px", minWidth: "44px", padding: ".35rem" }}
+                  aria-label={t("settings.routineReminder.drag", { defaultValue: "Drag reminder {{number}} to reorder", number: index + 1 })}
+                  title={t("settings.routineReminder.drag", { defaultValue: "Drag reminder {{number}} to reorder", number: index + 1 })}
+                  onPointerDown={event => startDrag(event, index)} onPointerMove={updateDrag}
+                  onPointerUp={event => finishDrag(event)} onPointerCancel={event => finishDrag(event, true)}
+                  onLostPointerCapture={event => finishDrag(event, true)}
+                  onKeyDown={event => {
+                    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                      event.preventDefault();
+                      moveReminder(index, index + (event.key === "ArrowUp" ? -1 : 1));
+                    }
+                  }}><span aria-hidden="true">⠿</span></button>
+                <button type="button" className="action-btn secondary" style={{ minHeight: "44px", minWidth: "44px", padding: ".35rem" }}
+                  aria-label={t("settings.routineReminder.moveUp", { defaultValue: "Move reminder {{number}} up", number: index + 1 })}
+                  disabled={index === 0} onClick={() => moveReminder(index, index - 1)}>↑</button>
+                <button type="button" className="action-btn secondary" style={{ minHeight: "44px", minWidth: "44px", padding: ".35rem" }}
+                  aria-label={t("settings.routineReminder.moveDown", { defaultValue: "Move reminder {{number}} down", number: index + 1 })}
+                  disabled={index === settings.length - 1} onClick={() => moveReminder(index, index + 1)}>↓</button>
+              </div>
+            )}
             <label style={{ display: "flex", alignItems: "center", justifyContent: "flex-start", gap: ".4rem", width: "100%" }}>
               <span>{t("settings.routineReminder.enabled", { defaultValue: "Show after brushing" })}</span>
               <input type="checkbox" checked={reminder.enabled} onChange={(event) => edit(index, { enabled: event.target.checked })} />
