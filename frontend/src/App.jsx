@@ -2652,13 +2652,13 @@ function App() {
   useEffect(() => {
     if (!reminderShowing || !activeReminderMessage) return undefined;
     let disposed = false;
-    let displayElapsed = false;
     let speechFinished = !reminderSpeechEnabled || !reminderSpeechSupported;
+    let timeout = null;
     let advanced = false;
     let utterance = null;
     let watchdog = null;
     const maybeAdvance = () => {
-      if (disposed || advanced || !displayElapsed || !speechFinished || completionReminders.length < 2) return;
+      if (disposed || advanced || !speechFinished || completionReminders.length < 2) return;
       advanced = true;
       setReminderIndex(i => (i + 1) % completionReminders.length);
     };
@@ -2668,11 +2668,15 @@ function App() {
       if (watchdog !== null) window.clearTimeout(watchdog);
       maybeAdvance();
     };
-    const timeout = window.setTimeout(() => {
-      displayElapsed = true;
-      maybeAdvance();
-    }, reminderDisplaySeconds * 1000);
-    if (!speechFinished) {
+    const visualFallback = () => {
+      if (disposed || timeout !== null) return;
+      speechFinished = true;
+      if (watchdog !== null) window.clearTimeout(watchdog);
+      timeout = window.setTimeout(maybeAdvance, reminderDisplaySeconds * 1000);
+    };
+    if (speechFinished) {
+      visualFallback();
+    } else {
       try {
         const synthesis = window.speechSynthesis;
         utterance = new window.SpeechSynthesisUtterance(activeReminderMessage);
@@ -2687,19 +2691,19 @@ function App() {
           || voices[0];
         if (chosenVoice) utterance.voice = chosenVoice;
         utterance.onend = finishSpeech;
-        utterance.onerror = finishSpeech;
+        utterance.onerror = visualFallback;
         // Keep the visual reminder usable even if the browser never reports speech completion.
         watchdog = window.setTimeout(() => {
           if (disposed) return;
           synthesis.cancel();
-          finishSpeech();
-        }, 30000);
+          visualFallback();
+        }, 60000);
         synthesis.speak(utterance);
-      } catch { finishSpeech(); }
+      } catch { visualFallback(); }
     }
     return () => {
       disposed = true;
-      window.clearTimeout(timeout);
+      if (timeout !== null) window.clearTimeout(timeout);
       if (watchdog !== null) window.clearTimeout(watchdog);
       if (utterance) {
         utterance.onend = null;
