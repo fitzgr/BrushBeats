@@ -84,6 +84,7 @@ const DEFAULT_VALUES = { top: 16, bottom: 16 };
 const DEFAULT_BRUSH_DURATION_SECONDS = 120;
 const BRUSH_DURATION_OPTIONS = [90, 120, 150, 180];
 const START_DELAY_SECONDS = 5;
+const FLOSS_START_DELAY_SECONDS = 4;
 const ROTATING_START_CUE_MS = 2000;
 const ROTATING_START_DELAY_SECONDS = 3 * ROTATING_START_CUE_MS / 1000;
 const ROTATING_START_SEGMENT_SEQUENCE = BRUSH_START_SEQUENCE;
@@ -1770,7 +1771,7 @@ function App() {
 
   function beginBrushingCountdown() {
     const totalSeconds = sessionTotalSeconds;
-    const startDelayMs = (sessionStartSegmentKey ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS) * 1000;
+    const startDelayMs = (isFlossing ? FLOSS_START_DELAY_SECONDS : sessionStartSegmentKey ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS) * 1000;
     countdownDeadlineRef.current = Date.now() + startDelayMs;
     setCountdownRemainingMs(startDelayMs);
     setTimer({ running: false, remaining: totalSeconds });
@@ -2548,7 +2549,7 @@ function App() {
   function restartBrushing() {
     const totalSeconds = sessionTotalSeconds;
     const remainingSongSeconds = !metronomeReasonRef.current && songDurationSeconds > 0 ? Math.max(0, songDurationSeconds - playbackSeconds) : null;
-    const startDelaySeconds = rotatingStartEnabled ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS;
+    const startDelaySeconds = isFlossing ? FLOSS_START_DELAY_SECONDS : rotatingStartEnabled ? ROTATING_START_DELAY_SECONDS : START_DELAY_SECONDS;
     const needsSongRestart = remainingSongSeconds !== null && remainingSongSeconds < totalSeconds + startDelaySeconds;
     const confirmMessage = needsSongRestart
       ? t("brushing.resetConfirmRestartSuggested", {
@@ -3112,7 +3113,7 @@ function App() {
             <h3 id="rotating-start-title">Rotate starting tooth</h3>
             {isFlossing ? (<>
               <p>Balanced flossing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
-              <p>When enabled, Brush Beats rotates through four starting areas: top left, top right, bottom left and bottom right. Across sessions, each area gets a turn as the starting area.</p>
+              <p>When enabled, Brush Beats rotates through four starting areas: top left, top right, bottom left and bottom right. Across sessions, each area gets a turn as the starting area. The four-second countdown shows the jaw first, then the side where you start from the outside edge.</p>
             </>) : (<>
               <p>Balanced brushing means not always beginning in the same place. Starting in one familiar spot every time can make that area consistently first while other areas are always reached later.</p>
               <p>When enabled, Brush Beats rotates through eight starting positions: top or bottom, left or right, and outside or inside. Across sessions, every part of the mouth gets a turn as the starting area.</p>
