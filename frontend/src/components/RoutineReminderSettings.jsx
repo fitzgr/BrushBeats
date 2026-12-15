@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS, MIN_REMINDER_DISPLAY_SECONDS, MAX_REMINDER_DISPLAY_SECONDS, DEFAULT_REMINDER_DISPLAY_SECONDS, REMINDER_DISPLAY_MARKS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
-export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange }) {
+export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange, speechEnabled = false, speechSupported = false, onSpeechEnabledChange }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
@@ -133,6 +133,13 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
             {t("settings.routineReminder.add", { defaultValue: "Add reminder" })}
           </button>
         )}
+        <label style={{ display: "flex", alignItems: "center", gap: ".6rem", flexWrap: "wrap" }}>
+          <input type="checkbox" role="switch" checked={speechEnabled} onChange={event => onSpeechEnabledChange?.(event.target.checked)} />
+          <span>{t("settings.routineReminder.speak", { defaultValue: "Speak reminders aloud" })}</span>
+        </label>
+        <small>{speechSupported
+          ? t("settings.routineReminder.speechHint", { defaultValue: "When on, reminder messages are read aloud in your selected language and remain visible until speaking finishes. When off, reminders are shown only." })
+          : t("settings.routineReminder.speechUnavailable", { defaultValue: "Speech is unavailable in this browser. Reminders will still be shown." })}</small>
         <p className="form-note">{t("settings.routineReminder.note", { limit: MAX_ROUTINE_REMINDERS, defaultValue: "Up to {{limit}} reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications." })}</p>
         {!storageEnabled && <p className="form-note">{t("settings.routineReminder.storageOff", { defaultValue: "Session storage is off. These reminders will last until you reload or close the page." })}</p>}
       </div>
