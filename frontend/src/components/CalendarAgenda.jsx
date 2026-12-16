@@ -32,13 +32,7 @@ function CalendarConnect({ onConnect }) {
           setLoading(false);
         }
       }}>Connect Google Calendar</button>
-      {!CALENDAR_CLIENT_ID && (
-        <small>Connecting your agenda requires Google sign-in setup on DEV. You can still open Google Calendar directly or preview sample events.</small>
-      )}
-      <a className="action-btn secondary" href="https://calendar.google.com/calendar/" target="_blank" rel="noopener noreferrer">
-        Open Google Calendar
-      </a>
-      <small>Opens Google Calendar separately. BrushBeats receives no calendar access from this link.</small>
+      {!CALENDAR_CLIENT_ID && <small>Google sign-in is awaiting DEV setup. You can preview the agenda with sample events.</small>}
       {status && <p role="status">{status}</p>}
     </>
   );
