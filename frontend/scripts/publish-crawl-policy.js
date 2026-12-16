@@ -47,13 +47,15 @@ const robots = [
 ].join('\n\n') + '\n';
 write('robots.txt', robots);
 
-// The SPA has one canonical public entry point. Do not invent separate URLs for
+// The app and standalone policy pages are public entry points. Do not invent separate URLs for
 // tabs, private screens, or planned features. The dev sitemap is for QA only;
 // it is not advertised in robots.txt or submitted to search engines.
 write('sitemap.xml', [
   '<?xml version="1.0" encoding="UTF-8"?>',
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
   '  <url><loc>' + origin + '/</loc></url>',
+  '  <url><loc>' + origin + '/privacy</loc></url>',
+  '  <url><loc>' + origin + '/terms</loc></url>',
   '</urlset>', '',
 ].join('\n'));
 
@@ -78,6 +80,8 @@ const llms = [
   '## Main resources',
   '',
   '- [BrushBeats web app](' + origin + '/): Launch the app and configure a routine.',
+  '- [Privacy Policy](' + origin + '/privacy): How BrushBeats handles information.',
+  '- [Terms of Service](' + origin + '/terms): Conditions of use.',
   ...(app.includes('mode === "history"') ? ['- [Version history](' + origin + '/?mode=history): Release information for this build.'] : []),
   '',
   ...(existsSync(file('roadmap.md')) ? [

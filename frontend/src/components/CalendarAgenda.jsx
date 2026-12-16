@@ -54,6 +54,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
       <div className="routine-reminder-settings-fields">
         <p className="form-note">Add event times and titles as a final step after your brushing reminders. Google Calendar requires internet access.</p>
         <button type="button" className="action-btn secondary" onClick={() => privacy.current.showModal()}>How calendar privacy works</button>
+        <p className="form-note"><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></p>
         <dialog ref={privacy} aria-label="How calendar privacy works" className="brain-challenge-modal" style={{ maxHeight: "85vh", overflowY: "auto" }}>
           <h3>How calendar privacy works</h3>
           <p><strong>Disconnecting affects BrushBeats only.</strong> You stay signed in to Google on your phone. Your events, calendar sync and other calendar apps keep working.</p>
@@ -66,6 +67,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
             <li><strong>Disconnect BrushBeats on all devices</strong> would remove saved credentials and revoke this Google account’s permissions for BrushBeats across devices. This could also affect other BrushBeats features that use the same Google authorization.</li>
           </ul>
           <p>You can revoke BrushBeats access anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
+          <p><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></p>
           <form method="dialog"><button className="action-btn">Close</button></form>
         </dialog>
         {OPTIONS.map(([key, label]) => (
