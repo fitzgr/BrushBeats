@@ -58,12 +58,12 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           <h3>How calendar privacy works</h3>
           <p><strong>Disconnecting affects BrushBeats only.</strong> You stay signed in to Google on your phone. Your events, calendar sync and other calendar apps keep working.</p>
           {!CALENDAR_CLIENT_ID && <p>Google sign-in is awaiting DEV setup. The sample agenda uses fictional events.</p>}
-          <p><strong>Session only (default).</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnect on this device clears it from BrushBeats in this tab.</p>
+          <p><strong>Session only (default).</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnecting clears the token in this tab and turns off agenda reminders for this profile in this browser. Google may still remember your permission.</p>
           <p>Google grants read-only access to events on calendars you own. Your browser gets times and titles directly from your main Google Calendar. BrushBeats keeps them out of its servers, analytics and saved reminders. Spoken agendas use an on-device voice. Otherwise, events appear on screen.</p>
           <p><strong>Planned option: Stay connected on this device.</strong> If you opt in, BrushBeats would store an encrypted credential on its server that allows it to renew read access. Your agenda would still go directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
           <ul>
-            <li><strong>Forget this device</strong> would remove this browser’s BrushBeats connection and its saved credential.</li>
-            <li><strong>Disconnect everywhere</strong> would remove saved credentials and revoke this Google account’s permissions for BrushBeats across devices. This could also affect other BrushBeats features that use the same Google authorization.</li>
+            <li><strong>Forget BrushBeats on this device</strong> would remove this browser’s BrushBeats connection and its saved credential.</li>
+            <li><strong>Disconnect BrushBeats on all devices</strong> would remove saved credentials and revoke this Google account’s permissions for BrushBeats across devices. This could also affect other BrushBeats features that use the same Google authorization.</li>
           </ul>
           <p>You can revoke BrushBeats access anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
           <form method="dialog"><button className="action-btn">Close</button></form>
@@ -75,7 +75,14 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           </label>
         ))}
         {authorization
-          ? <button type="button" className="action-btn secondary" onClick={onDisconnect}>Disconnect on this device</button>
+          ? (
+            <>
+              <small id="calendar-disconnect-help">Ends calendar access in this tab and turns off agenda reminders for this BrushBeats profile in this browser. Your other devices stay connected. Your Google account, calendar events and phone sync stay as they are.</small>
+              <button type="button" className="action-btn secondary" aria-describedby="calendar-disconnect-help" onClick={onDisconnect}>
+                Disconnect BrushBeats in this tab
+              </button>
+            </>
+          )
           : open && <CalendarConnect onConnect={onConnect} />}
         <button type="button" className="action-btn secondary" onClick={() => setPreview("sample")}>
           Preview sample agenda
