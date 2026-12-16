@@ -106,7 +106,19 @@ export async function fetchAgenda(windows, authorization, signal) {
       else url.searchParams.delete("pageToken");
     } while (url.searchParams.has("pageToken"));
     const matches = [...allDay, ...timed];
-    entries.push(...(matches.length ? matches : [{ label, text: "No events." }]));
+    entries.push(...matches);
+  }
+  if (!entries.length) {
+    entries.push({ label: windows.map(day => day.label).join(" / "), text: "No events.", empty: true });
   }
   return { entries };
+}
+
+export function advanceAgenda({ entries, index = 0 }, action) {
+  if (action === "dismiss") {
+    const remaining = entries.filter((_, position) => position !== index);
+    return { entries: remaining, index: index < remaining.length ? index : 0 };
+  }
+  const step = action === "previous" ? -1 : 1;
+  return { entries, index: (index + step + entries.length) % entries.length };
 }

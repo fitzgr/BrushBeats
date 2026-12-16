@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarAgendaAvailable, fetchAgenda, getAgendaWindows } from "./calendarAgenda.js";
+import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows } from "./calendarAgenda.js";
 
 test("the agenda is enabled only on development and local hosts", () => {
   assert.equal(calendarAgendaAvailable("dev.brushbeats.ca"), true);
@@ -51,4 +51,28 @@ test("expired or revoked calendar grants request reconnection", async context =>
   context.mock.method(globalThis, "fetch", async () => ({ status: 401 }));
   const windows = getAgendaWindows({ morning: true }, new Date(2026, 11, 16, 9));
   assert.deepEqual(await fetchAgenda(windows, { token: "expired" }), { reconnect: true });
+});
+
+test("agenda loops in both directions and dismisses one occurrence per routine", () => {
+  const entries = [{ text: "A" }, { text: "A" }, { text: "B" }];
+  const last = advanceAgenda({ entries }, "previous");
+  assert.equal(last.index, 2);
+  assert.equal(advanceAgenda(last, "next").index, 0);
+  const two = advanceAgenda(last, "dismiss");
+  assert.equal(two.index, 0);
+  const single = advanceAgenda(two, "dismiss");
+  assert.equal(single.entries[0], entries[1]);
+  const repeat = advanceAgenda(single, "next");
+  assert.equal(repeat.index, 0);
+  assert.notEqual(repeat, single);
+  assert.deepEqual(advanceAgenda(repeat, "dismiss").entries, []);
+  assert.equal(entries.length, 3);
+});
+
+test("an empty agenda is a single non-repeating status", async context => {
+  context.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ items: [] }) }));
+  const windows = getAgendaWindows({ eveningToday: true, eveningTomorrow: true }, new Date(2026, 11, 16, 19));
+  const { entries } = await fetchAgenda(windows, { token: "test" });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].empty, true);
 });

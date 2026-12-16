@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, getAgendaWindows, loadCalendarIdentity } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, loadCalendarIdentity } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect }) {
   const [oauth, setOauth] = useState(null);
@@ -111,12 +111,16 @@ const sampleEntries = [
 ];
 
 export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, displaySeconds }) {
-  const [result, setResult] = useState(null);
-  const [index, setIndex] = useState(0);
+  const [result, setResult] = useState(sample ? { entries: sampleEntries } : null);
   const needsConnection = !sample && !authorization;
-  const entries = sample ? sampleEntries : result?.entries;
+  const entries = result?.entries;
+  const index = result?.index ?? 0;
   const entry = entries?.[index];
-  const last = entries && index === entries.length - 1;
+
+  function dismissEvent() {
+    if (entries.length === 1) onDone();
+    else setResult(current => advanceAgenda(current, "dismiss"));
+  }
 
   useEffect(() => {
     if (sample || needsConnection) return undefined;
@@ -141,7 +145,11 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
       if (finished) return;
       finished = true;
       window.clearTimeout(watchdog);
-      if (!last) timeout = window.setTimeout(() => setIndex(current => current + 1), displaySeconds * 1000);
+      if (!entry.empty) {
+        timeout = window.setTimeout(() => {
+          setResult(current => current === result ? advanceAgenda(current, "next") : current);
+        }, displaySeconds * 1000);
+      }
     }
     if (voice && window.SpeechSynthesisUtterance) {
       try {
@@ -171,11 +179,11 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
         if (!finished) synthesis.cancel();
       }
     };
-  }, [entry, entries, index, last, speak, displaySeconds]);
+  }, [entry, entries, index, result, speak, displaySeconds]);
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">
-      <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-label={sample ? "Sample agenda" : "Calendar agenda"} onKeyDown={event => { if (event.key === "Escape") onDone(); }}>
+      <section className="brain-challenge-modal" style={{ maxHeight: "85dvh", overflowY: "auto" }} role="dialog" aria-modal="true" aria-label={sample ? "Sample agenda" : "Calendar agenda"} onKeyDown={event => { if (event.key === "Escape") onDone(); }}>
         <h3>{sample ? "Sample agenda" : "Calendar agenda"}</h3>
         {entry ? (
           <>
@@ -187,14 +195,23 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
             <p>Connect Google Calendar to see your agenda.</p>
             <CalendarConnect onConnect={next => {
               setResult(null);
-              setIndex(0);
               onConnect(next);
             }} />
           </>
         ) : <p role="status">{result?.unavailable ? "Calendar is unavailable. The agenda needs an internet connection." : "Loading your agenda…"}</p>}
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap" }}>
-          {entry && <button type="button" className="action-btn secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>Previous</button>}
-          {entry && !last && <button type="button" className="action-btn secondary" onClick={() => setIndex(index + 1)}>Next</button>}
+          {entry && !entry.empty && (
+            <>
+              <small style={{ width: "100%" }}>Events repeat until dismissed. Dismissing only skips this event in this agenda. Your calendar stays unchanged.</small>
+              <button type="button" className="action-btn" onClick={dismissEvent}>Dismiss this event</button>
+              {entries.length > 1 && (
+                <>
+                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "previous"))}>Previous</button>
+                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "next"))}>Next</button>
+                </>
+              )}
+            </>
+          )}
           <button type="button" className="action-btn" autoFocus onClick={onDone}>Done</button>
         </div>
       </section>
