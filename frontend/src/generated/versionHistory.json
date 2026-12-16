@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-d8d3e71cf9ddeb64353bda219ceef265ae993939",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "d8d3e71cf9ddeb64353bda219ceef265ae993939",
+    "shortSha": "d8d3e71",
+    "timestamp": "2026-12-16T12:46:41-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Offer a direct Google Calendar link while agenda sign-in is unavailable",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-745b21cc2fbd57828051dbbc8b1bdf4984186b07",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "745b21cc2fbd57828051dbbc8b1bdf4984186b07",
+    "shortSha": "745b21c",
+    "timestamp": "2026-12-16T12:08:02-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history with the calendar story",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-9806b56adedc3042da1ac85acc57c92fed2afa67",
     "kind": "commit",
     "source": "git-history",
