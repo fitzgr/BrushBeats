@@ -198,6 +198,9 @@ function VersionHistory({ onExit, onOpenStory }) {
                     <span className="timeline-item-title">{entry.subject}</span>
                     <span className="timeline-item-meta">{formatHistoryDate(entry.timestamp || entry.date)}</span>
                   </div>
+                  {entry.body?.startsWith("Developer note: ") && (
+                    <p className="timeline-note">{entry.body.slice("Developer note: ".length)}</p>
+                  )}
                   <p className="timeline-item-meta">{entry.author || "BrushBeats"} · #{entry.shortSha}</p>
                 </article>
               ))
