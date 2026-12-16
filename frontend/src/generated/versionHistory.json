@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-40ca4db6ed4401618a9db1a9688a088cd88cedef",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "40ca4db6ed4401618a9db1a9688a088cd88cedef",
+    "shortSha": "40ca4db",
+    "timestamp": "2026-12-16T12:54:11-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Explain how disconnecting BrushBeats affects calendar access and device sync",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-b14498eb640065284175cbb11f87e9e4d7f00064",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "b14498eb640065284175cbb11f87e9e4d7f00064",
+    "shortSha": "b14498e",
+    "timestamp": "2026-12-16T12:48:59-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for Google Calendar sign-in",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-738f58881dd19a2544cb50dfc0ab49fd33031533",
     "kind": "commit",
     "source": "git-history",
