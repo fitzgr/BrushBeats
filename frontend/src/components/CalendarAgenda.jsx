@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, startAgendaEntryPlayback } from "../lib/calendarAgenda";
+import { useTranslation } from "react-i18next";
+import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect }) {
   const [oauth, setOauth] = useState(null);
@@ -104,26 +105,32 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
 }
 
 function CalendarSpeechSwitch({ speak, onSpeakChange, silentMode, voiceUnavailable = false }) {
+  const { t } = useTranslation();
   return (
     <div style={{ width: "100%" }}>
       <label style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
         <input type="checkbox" role="switch" checked={speak === true} onChange={event => onSpeakChange(event.target.checked)} />
-        <span>Enable spoken calendar</span>
+        <span>{t("calendarAgenda.enableSpeech", { defaultValue: "Enable spoken calendar" })}</span>
       </label>
-      {speak && silentMode && <small>Silent mode is on; calendar events will be displayed only.</small>}
-      {speak && !silentMode && voiceUnavailable && <small>No on-device speech voice is available. Calendar events will be displayed only.</small>}
+      {speak && silentMode && <small>{t("calendarAgenda.silentMode", { defaultValue: "Silent mode is on; calendar events will be displayed only." })}</small>}
+      {speak && !silentMode && voiceUnavailable && <small>{t("calendarAgenda.voiceUnavailable", { defaultValue: "No on-device speech voice is available for your selected language. Calendar events will be displayed only." })}</small>}
     </div>
   );
 }
 
-const sampleEntries = [
-  { label: "Today", text: "9:00 AM, Team meeting" },
-  { label: "Today", text: "2:30 PM, Library pickup" },
-  { label: "Tomorrow", text: "All day, Birthday" }
-];
+function buildSampleEntries() {
+  const at = (hour, minute) => new Date(2000, 0, 1, hour, minute).toISOString();
+  return [
+    { label: "Today", title: "Team meeting", sampleKey: "sampleMeeting", startsAt: at(9, 0) },
+    { label: "Today", title: "Library pickup", sampleKey: "sampleLibrary", startsAt: at(14, 30) },
+    { label: "Tomorrow", title: "Birthday", sampleKey: "sampleBirthday", allDay: true }
+  ];
+}
 
 export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, onSpeakChange, silentMode, displaySeconds }) {
-  const [result, setResult] = useState(sample ? { entries: sampleEntries } : null);
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage || i18n.language || "en";
+  const [result, setResult] = useState(() => sample ? { entries: buildSampleEntries() } : null);
   const needsConnection = !sample && !authorization;
   const entries = result?.entries;
   const index = result?.index ?? 0;
@@ -145,28 +152,33 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
     return () => controller.abort();
   }, [sample, authorization, needsConnection, windows]);
 
-  const [voice, setVoice] = useState(() => selectCalendarVoice(window.speechSynthesis?.getVoices() || []));
+  const [voices, setVoices] = useState(() => window.speechSynthesis?.getVoices() || []);
+  const voice = selectCalendarVoice(voices, language);
   useEffect(() => {
     const synthesis = window.speechSynthesis;
     if (!synthesis) return;
-    const updateVoice = () => setVoice(selectCalendarVoice(synthesis.getVoices()));
+    const updateVoice = () => setVoices(synthesis.getVoices());
     synthesis.addEventListener?.("voiceschanged", updateVoice);
     updateVoice();
     return () => synthesis.removeEventListener?.("voiceschanged", updateVoice);
   }, []);
 
   const readingEnabled = speak === true && !silentMode;
+  const localized = entry ? localizeCalendarEntry(entry, language, t) : null;
+  const eventText = localized?.text;
+  const eventLabel = localized?.label;
+  const heading = entry && (index === 0 || entries[index - 1].label !== entry.label) ? eventLabel + ". " : "";
+
   useEffect(() => {
     if (!entry) return;
-    const heading = index === 0 || entries[index - 1].label !== entry.label ? entry.label + ". " : "";
     return startAgendaEntryPlayback({
-      entry, heading, speak: readingEnabled, voice,
+      entry: { ...entry, text: eventText }, heading, speak: readingEnabled, voice,
       synthesis: window.speechSynthesis,
       Utterance: window.SpeechSynthesisUtterance,
       displaySeconds,
       onAdvance: () => setResult(current => current === result ? advanceAgenda(current, "next") : current)
     });
-  }, [entry, entries, index, result, readingEnabled, voice, displaySeconds]);
+  }, [entry, eventText, heading, result, readingEnabled, voice, displaySeconds]);
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">
@@ -175,8 +187,8 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
         <CalendarSpeechSwitch speak={speak} onSpeakChange={onSpeakChange} silentMode={silentMode} voiceUnavailable={!voice || !window.SpeechSynthesisUtterance} />
         {entry ? (
           <>
-            <p><strong>{entry.label}</strong> · {index + 1} of {entries.length}</p>
-            <p aria-live="polite" style={{ fontSize: "clamp(1.4rem, 5vw, 2rem)", overflowWrap: "anywhere" }}>{entry.text}</p>
+            <p><strong>{eventLabel}</strong> · {index + 1} of {entries.length}</p>
+            <p aria-live="polite" style={{ fontSize: "clamp(1.4rem, 5vw, 2rem)", overflowWrap: "anywhere" }}>{eventText}</p>
           </>
         ) : needsConnection || result?.reconnect ? (
           <>

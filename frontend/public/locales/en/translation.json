@@ -1,4 +1,18 @@
 {
+  "calendarAgenda": {
+    "today": "Today",
+    "restOfToday": "Rest of today",
+    "tomorrow": "Tomorrow",
+    "allDay": "All day",
+    "noEvents": "No events.",
+    "untitled": "Untitled event",
+    "sampleMeeting": "Team meeting",
+    "sampleLibrary": "Library pickup",
+    "sampleBirthday": "Birthday",
+    "enableSpeech": "Enable spoken calendar",
+    "silentMode": "Silent mode is on; calendar events will be displayed only.",
+    "voiceUnavailable": "No on-device speech voice is available for your selected language. Calendar events will be displayed only."
+  },
   "common": {
     "loading": "Loading…",
     "buttons": {

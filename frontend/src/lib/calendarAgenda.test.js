@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions, calendarSpeechSettingKey, selectCalendarVoice, startAgendaEntryPlayback } from "./calendarAgenda.js";
+import { readFileSync } from "node:fs";
+import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions, calendarSpeechSettingKey, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "./calendarAgenda.js";
 
 test("the agenda is enabled only on development and local hosts", () => {
   assert.equal(calendarAgendaAvailable("dev.brushbeats.ca"), true);
@@ -42,8 +43,10 @@ test("calendar fetch goes directly to Google and returns only the agenda text", 
   const { entries } = await fetchAgenda(windows, { token: "test-token" });
   assert.equal(entries.length, 2);
   assert.deepEqual(entries.map(entry => entry.label), ["Rest of today", "Tomorrow"]);
-  assert.match(entries[0].text, /, Team check-in$/);
-  assert.equal(entries[1].text, "All day, All-day event");
+  assert.equal(entries[0].title, "Team check-in");
+  assert.equal(entries[0].startsAt, new Date(2026, 11, 16, 19).toISOString());
+  assert.equal(entries[1].title, "All-day event");
+  assert.equal(entries[1].allDay, true);
   assert.equal(new URL(requests[1]).searchParams.get("pageToken"), "next");
 });
 
@@ -101,7 +104,7 @@ test("calendar speech settings are separately keyed by profile", () => {
 const localVoice = { localService: true, default: false, lang: "en-CA" };
 test("calendar speech uses only on-device voices, including non-default Android voices", () => {
   const remote = { localService: false, default: true };
-  const defaultLocal = { localService: true, default: true };
+  const defaultLocal = { localService: true, default: true, lang: "en-US" };
   assert.equal(selectCalendarVoice([remote]), null);
   assert.equal(selectCalendarVoice([remote, localVoice]), localVoice);
   assert.equal(selectCalendarVoice([localVoice, defaultLocal]), defaultLocal);
@@ -166,4 +169,33 @@ test("a remote-only voice falls back to silent rotation; empty agendas never loo
   empty.spoken[0].onend();
   assert.equal(empty.pending.size, 0);
   empty.stop();
+});
+
+test("calendar voice matches the app language instead of the device default", () => {
+  const wrongDefault = { localService: true, default: true, lang: "tr-TR" };
+  const english = { localService: true, lang: "en-CA" };
+  const british = { localService: true, lang: "en-GB" };
+  const spanish = { localService: true, lang: "es-MX" };
+  const remoteExact = { localService: false, lang: "es-ES", default: true };
+  const voices = [wrongDefault, english, british, spanish, remoteExact];
+  assert.equal(selectCalendarVoice(voices, "en-GB"), british);
+  assert.equal(selectCalendarVoice(voices, "en"), english);
+  assert.equal(selectCalendarVoice(voices, "es-ES"), spanish);
+  assert.equal(selectCalendarVoice(voices, "tr"), wrongDefault);
+  assert.equal(selectCalendarVoice([wrongDefault, remoteExact], "en"), null);
+});
+
+test("calendar speech and display localize the date labels and times without changing real event titles", () => {
+  const translate = lang => {
+    const data = JSON.parse(readFileSync(new URL("../../public/locales/" + lang + "/translation.json", import.meta.url)));
+    return (key, { defaultValue }) => data.calendarAgenda[key.split(".")[1]] || defaultValue;
+  };
+  const allDay = { label: "Tomorrow", title: "My event", allDay: true };
+  assert.deepEqual(localizeCalendarEntry(allDay, "es", translate("es")), { label: "Mañana", text: "Todo el día, My event" });
+  assert.deepEqual(localizeCalendarEntry(allDay, "tr", translate("tr")), { label: "Yarın", text: "Tüm gün, My event" });
+  const timed = { label: "Today", title: "My event", startsAt: new Date(2026, 11, 16, 19, 30).toISOString() };
+  assert.equal(localizeCalendarEntry(timed, "tr", translate("tr")).text, "19:30, My event");
+  assert.match(localizeCalendarEntry(timed, "en", translate("en")).text, /7:30\s*PM, My event/i);
+  assert.equal(localizeCalendarEntry({ label: "Today", empty: true }, "es", translate("es")).text, "No hay eventos.");
+  assert.equal(localizeCalendarEntry({ ...allDay, sampleKey: "sampleBirthday" }, "tr", translate("tr")).text, "Tüm gün, Doğum günü");
 });

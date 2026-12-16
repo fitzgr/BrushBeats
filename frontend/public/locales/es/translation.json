@@ -1,4 +1,18 @@
 {
+  "calendarAgenda": {
+    "today": "Hoy",
+    "restOfToday": "Resto del día",
+    "tomorrow": "Mañana",
+    "allDay": "Todo el día",
+    "noEvents": "No hay eventos.",
+    "untitled": "Evento sin título",
+    "sampleMeeting": "Reunión de equipo",
+    "sampleLibrary": "Recogida en la biblioteca",
+    "sampleBirthday": "Cumpleaños",
+    "enableSpeech": "Activar agenda hablada",
+    "silentMode": "El modo silencioso está activado; los eventos solo se mostrarán en pantalla.",
+    "voiceUnavailable": "No hay una voz disponible en el dispositivo para el idioma seleccionado. Los eventos solo se mostrarán en pantalla."
+  },
   "common": {
     "loading": "Cargando…",
     "buttons": {

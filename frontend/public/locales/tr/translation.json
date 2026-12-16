@@ -1,4 +1,18 @@
 {
+  "calendarAgenda": {
+    "today": "Bugün",
+    "restOfToday": "Bugünün geri kalanı",
+    "tomorrow": "Yarın",
+    "allDay": "Tüm gün",
+    "noEvents": "Etkinlik yok.",
+    "untitled": "Başlıksız etkinlik",
+    "sampleMeeting": "Ekip toplantısı",
+    "sampleLibrary": "Kütüphaneden teslim alma",
+    "sampleBirthday": "Doğum günü",
+    "enableSpeech": "Sesli takvimi etkinleştir",
+    "silentMode": "Sessiz mod açık; takvim etkinlikleri yalnızca gösterilecek.",
+    "voiceUnavailable": "Seçtiğiniz dil için cihazda bir ses bulunamadı. Takvim etkinlikleri yalnızca gösterilecek."
+  },
   "common": {
     "loading": "Yükleniyor…",
     "buttons": {

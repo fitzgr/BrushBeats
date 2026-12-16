@@ -78,7 +78,6 @@ export function getAgendaWindows(preferences, now, eveningStart) {
 }
 
 export async function fetchAgenda(windows, authorization, signal) {
-  const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
   const entries = [];
   for (const { label, start, end, includeAllDay } of windows) {
     const url = new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
@@ -102,18 +101,18 @@ export async function fetchAgenda(windows, authorization, signal) {
       const { items = [], nextPageToken } = await response.json();
       for (const event of items) {
         if (event.status === "cancelled") continue;
-        const title = event.summary?.trim() || "Untitled event";
+        const title = event.summary?.trim() || "";
         const eventDate = event.start?.date;
         if (eventDate) {
           const date = localDateKey(start);
           if (includeAllDay && eventDate <= date && (event.end?.date || "") > date) {
-            allDay.push({ label, text: "All day, " + title });
+            allDay.push({ label, title, allDay: true });
           }
           continue;
         }
         const eventStart = new Date(event.start?.dateTime);
         if (eventStart >= start && eventStart < end) {
-          timed.push({ label, text: timeFormat.format(eventStart) + ", " + title });
+          timed.push({ label, title, startsAt: eventStart.toISOString() });
         }
       }
       if (nextPageToken) url.searchParams.set("pageToken", nextPageToken);
@@ -123,7 +122,7 @@ export async function fetchAgenda(windows, authorization, signal) {
     entries.push(...matches);
   }
   if (!entries.length) {
-    entries.push({ label: windows.map(day => day.label).join(" / "), text: "No events.", empty: true });
+    entries.push({ label: windows.map(day => day.label).join(" / "), empty: true });
   }
   return { entries };
 }
@@ -143,9 +142,30 @@ export function calendarSpeechSettingKey(profile) {
   return "calendarAgenda.spoken." + profile;
 }
 
-export function selectCalendarVoice(voices = []) {
-  const local = voices.filter(voice => voice.localService === true);
-  return local.find(voice => voice.default) || local[0] || null;
+function normalizeSpeechLanguage(language) {
+  return String(language || "en").replaceAll("_", "-").toLowerCase();
+}
+
+export function selectCalendarVoice(voices = [], language = "en") {
+  const requested = normalizeSpeechLanguage(language);
+  const primary = requested.split("-")[0];
+  const local = voices.filter(voice => voice.localService === true &&
+    typeof voice.lang === "string" && normalizeSpeechLanguage(voice.lang).split("-")[0] === primary);
+  const exact = local.filter(voice => normalizeSpeechLanguage(voice.lang) === requested);
+  return exact.find(voice => voice.default) || exact[0] || local.find(voice => voice.default) || local[0] || null;
+}
+
+const labelKeys = { "Today": "today", "Rest of today": "restOfToday", "Tomorrow": "tomorrow" };
+
+export function localizeCalendarEntry(entry, language, translate) {
+  const t = (key, defaultValue) => translate("calendarAgenda." + key, { defaultValue });
+  const label = entry.label.split(" / ").map(value => labelKeys[value] ? t(labelKeys[value], value) : value).join(" / ");
+  if (entry.empty) return { label, text: t("noEvents", "No events.") };
+  const title = entry.sampleKey ? t(entry.sampleKey, entry.title) : entry.title || t("untitled", "Untitled event");
+  const time = entry.allDay ? t("allDay", "All day") : new Intl.DateTimeFormat(language, {
+    hour: "numeric", minute: "2-digit"
+  }).format(new Date(entry.startsAt));
+  return { label, text: time + ", " + title };
 }
 
 export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, synthesis, Utterance, displaySeconds, onAdvance, timers = globalThis }) {
