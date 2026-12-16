@@ -2953,6 +2953,10 @@ function App() {
       )}
 
       <footer className="credit-strip" id="credit">
+        <nav className="privacy-controls" aria-label="Policies">
+          <a className="privacy-toggle" href="/privacy" target="_blank" rel="noopener noreferrer">{t("common.buttons.privacyPolicy")}</a>
+          <a className="privacy-toggle" href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+        </nav>
         <p>
           {t("footer.poweredBy")}
           <a href="https://getsongbpm.com" target="_blank" rel="noreferrer">
@@ -3072,7 +3076,7 @@ function App() {
                 <p>{t("privacy.modalBody1")}</p>
                 <p>{t("privacy.modalBody2")}</p>
                 <p>{t("privacy.modalBody3")}</p>
-                <p>{t("privacy.modalBody4")}</p>
+                <p>{t("privacy.modalBody4")}</p><p><a href="/privacy" target="_blank" rel="noopener noreferrer">Read the full Privacy Policy</a></p>
               </>
             ) : (
               <>
