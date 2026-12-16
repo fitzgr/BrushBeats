@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-738f58881dd19a2544cb50dfc0ab49fd33031533",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "738f58881dd19a2544cb50dfc0ab49fd33031533",
+    "shortSha": "738f588",
+    "timestamp": "2026-12-16T12:48:57-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Remove the standalone calendar link and keep Google OAuth as the only connection",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-14a7ff69edf27376b13eaf0c5ad4d9e42e355e56",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "14a7ff69edf27376b13eaf0c5ad4d9e42e355e56",
+    "shortSha": "14a7ff6",
+    "timestamp": "2026-12-16T12:46:44-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Update development history for calendar access",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-d8d3e71cf9ddeb64353bda219ceef265ae993939",
     "kind": "commit",
     "source": "git-history",
