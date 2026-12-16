@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-55e60aa93763f519fa47c2c28e432cd763affffc",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "55e60aa93763f519fa47c2c28e432cd763affffc",
+    "shortSha": "55e60aa",
+    "timestamp": "2026-12-16T17:00:05-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Match calendar speech to selected BrushBeats language",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-2a76ae6d8c4972702fbfc52f856cd6172beb216e",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "2a76ae6d8c4972702fbfc52f856cd6172beb216e",
+    "shortSha": "2a76ae6",
+    "timestamp": "2026-12-16T16:55:52-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for spoken calendar preference",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-e4f01de25fd8f6cea52c5ae4f64c5c20d81b1506",
     "kind": "commit",
     "source": "git-history",
