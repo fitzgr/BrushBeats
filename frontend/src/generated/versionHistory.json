@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-e4f01de25fd8f6cea52c5ae4f64c5c20d81b1506",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "e4f01de25fd8f6cea52c5ae4f64c5c20d81b1506",
+    "shortSha": "e4f01de",
+    "timestamp": "2026-12-16T16:55:36-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Add independent spoken calendar preference and live agenda switch",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-aab5c4cabf761bdea573d8ed4c8276c3117eb06e",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "aab5c4cabf761bdea573d8ed4c8276c3117eb06e",
+    "shortSha": "aab5c4c",
+    "timestamp": "2026-12-16T15:31:56-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for shared evening cutoff",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-9cfd120f96b1151ccc3f0883a0100a6218ae7bdd",
     "kind": "commit",
     "source": "git-history",
