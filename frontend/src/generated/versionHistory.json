@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-213c1b671d2063c572e9857050625751e4d51790",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "213c1b671d2063c572e9857050625751e4d51790",
+    "shortSha": "213c1b6",
+    "timestamp": "2026-12-16T12:04:54-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Show Google connection status and preview agenda playback in DEV reminders",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-ee565a59ebbcfdfdc6ddbe29543d047262325297",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "ee565a59ebbcfdfdc6ddbe29543d047262325297",
+    "shortSha": "ee565a5",
+    "timestamp": "2026-12-16T11:46:58-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for calendar reminders",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-98ba772efe839154503e75d5273f1e59efa80e92",
     "kind": "commit",
     "source": "git-history",
