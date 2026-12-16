@@ -3318,6 +3318,9 @@ function App() {
                 storageEnabled={storageConsent === "granted"}
                 calendarSettings={calendarEnabled && (
                   <CalendarAgendaSettings
+                    key={reminderProfileKey}
+                    speak={reminderSpeechEnabled && !workflowPreferences.brush.offlineModeEnabled}
+                    displaySeconds={reminderDisplaySeconds}
                     preferences={calendarPreferences[reminderProfileKey]}
                     authorization={calendarAuthorization}
                     onChange={saveCalendarPreferences}

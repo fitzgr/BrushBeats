@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, loadCalendarIdentity } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, getAgendaWindows, loadCalendarIdentity } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect }) {
   const [oauth, setOauth] = useState(null);
@@ -18,7 +18,7 @@ function CalendarConnect({ onConnect }) {
     return () => { active = false; };
   }, []);
 
-  if (!CALENDAR_CLIENT_ID) return <p className="form-note">Google Calendar connection is awaiting setup on DEV.</p>;
+
   return (
     <>
       <button type="button" className="action-btn secondary" disabled={!oauth || loading} onClick={async () => {
@@ -32,6 +32,7 @@ function CalendarConnect({ onConnect }) {
           setLoading(false);
         }
       }}>Connect Google Calendar</button>
+      {!CALENDAR_CLIENT_ID && <small>Google sign-in is awaiting DEV setup. You can preview the agenda with sample events.</small>}
       {status && <p role="status">{status}</p>}
     </>
   );
@@ -43,7 +44,8 @@ const OPTIONS = [
   ["eveningTomorrow", "Evening from 6 p.m. · Tomorrow"]
 ];
 
-export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect }) {
+export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, displaySeconds }) {
+  const [preview, setPreview] = useState(null);
   const privacy = useRef(null);
   const [open, setOpen] = useState(false);
   return (
@@ -60,7 +62,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           <p>Google may ask you to reconnect when access expires. You can remove Google’s permission anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
           <form method="dialog"><button className="action-btn">Close</button></form>
         </dialog>
-        {CALENDAR_CLIENT_ID && OPTIONS.map(([key, label]) => (
+        {OPTIONS.map(([key, label]) => (
           <label key={key}>
             <input type="checkbox" checked={preferences?.[key] === true} onChange={event => onChange({ ...preferences, [key]: event.target.checked })} />
             {" "}{label}
@@ -69,21 +71,42 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
         {authorization
           ? <button type="button" className="action-btn secondary" onClick={onDisconnect}>Disconnect on this device</button>
           : open && <CalendarConnect onConnect={onConnect} />}
+        <button type="button" className="action-btn secondary" onClick={() => setPreview("sample")}>
+          Preview sample agenda
+        </button>
+        {authorization && <button type="button" className="action-btn" onClick={() => {
+          setPreview(getAgendaWindows({ morning: true }, new Date(new Date().setHours(9, 0, 0, 0))));
+        }}>Preview today’s calendar</button>}
+        {preview && <CalendarAgenda
+          sample={preview === "sample"}
+          windows={preview}
+          authorization={authorization}
+          onConnect={onConnect}
+          speak={speak}
+          displaySeconds={displaySeconds}
+          onDone={() => setPreview(null)}
+        />}
       </div>
     </details>
   );
 }
 
-export function CalendarAgenda({ windows, authorization, onConnect, onDone, speak, displaySeconds }) {
+const sampleEntries = [
+  { label: "Today", text: "9:00 AM, Team meeting" },
+  { label: "Today", text: "2:30 PM, Library pickup" },
+  { label: "Tomorrow", text: "All day, Birthday" }
+];
+
+export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, displaySeconds }) {
   const [result, setResult] = useState(null);
   const [index, setIndex] = useState(0);
-  const needsConnection = !authorization;
-  const entries = result?.entries;
+  const needsConnection = !sample && !authorization;
+  const entries = sample ? sampleEntries : result?.entries;
   const entry = entries?.[index];
   const last = entries && index === entries.length - 1;
 
   useEffect(() => {
-    if (needsConnection) return undefined;
+    if (sample || needsConnection) return undefined;
     const controller = new AbortController();
     fetchAgenda(windows, authorization, controller.signal).then(next => {
       if (!controller.signal.aborted) setResult(next);
@@ -91,7 +114,7 @@ export function CalendarAgenda({ windows, authorization, onConnect, onDone, spea
       if (!controller.signal.aborted) setResult({ unavailable: true });
     });
     return () => controller.abort();
-  }, [authorization, needsConnection, windows]);
+  }, [sample, authorization, needsConnection, windows]);
 
   useEffect(() => {
     if (!entry) return undefined;
@@ -139,8 +162,8 @@ export function CalendarAgenda({ windows, authorization, onConnect, onDone, spea
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">
-      <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-label="Calendar agenda" onKeyDown={event => { if (event.key === "Escape") onDone(); }}>
-        <h3>Calendar agenda</h3>
+      <section className="brain-challenge-modal" role="dialog" aria-modal="true" aria-label={sample ? "Sample agenda" : "Calendar agenda"} onKeyDown={event => { if (event.key === "Escape") onDone(); }}>
+        <h3>{sample ? "Sample agenda" : "Calendar agenda"}</h3>
         {entry ? (
           <>
             <p><strong>{entry.label}</strong> · {index + 1} of {entries.length}</p>
