@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS, MIN_REMINDER_DISPLAY_SECONDS, MAX_REMINDER_DISPLAY_SECONDS, DEFAULT_REMINDER_DISPLAY_SECONDS, REMINDER_DISPLAY_MARKS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
-export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange, speechEnabled = false, speechSupported = false, onSpeechEnabledChange }) {
+export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange, speechEnabled = false, speechSupported = false, onSpeechEnabledChange, calendarSettings }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
@@ -219,6 +219,7 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           ? t("settings.routineReminder.speechHint", { defaultValue: "When on, each reminder is read aloud in your selected language, followed by the configured silent pause. Unfinished reminders repeat until marked complete or dismissed. When off, reminders are shown only." })
           : t("settings.routineReminder.speechUnavailable", { defaultValue: "Speech is unavailable in this browser. Reminders will still be shown." })}</small>
         <p className="form-note">{t("settings.routineReminder.note", { limit: MAX_ROUTINE_REMINDERS, defaultValue: "Up to {{limit}} reminders cycle after brushing. Mark each complete to stop repeating it, or select Done or Edit reminders to close the list. These are not scheduled notifications." })}</p>
+        {calendarSettings}
         {!storageEnabled && <p className="form-note">{t("settings.routineReminder.storageOff", { defaultValue: "Session storage is off. These reminders will last until you reload or close the page." })}</p>}
       </div>
     </details>

@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
+import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
+import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows } from "./lib/calendarAgenda";
 import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
@@ -390,6 +392,38 @@ function App() {
   const reminderSpeedStorageKey = `brushbeats:reminder-speed:v1:${import.meta.env.BASE_URL}`;
   const reminderSpeechStorageKey = `brushbeats:reminder-speech:v1:${import.meta.env.BASE_URL}`;
   const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
+  const calendarEnabled = calendarAgendaAvailable(window.location.hostname);
+  const calendarPreferencesKey = "brushbeats:calendar-agenda:v1";
+  const [calendarPreferences, setCalendarPreferences] = useState(() => {
+    if (!calendarEnabled || storageConsent !== "granted") return {};
+    try {
+      return JSON.parse(window.localStorage.getItem(calendarPreferencesKey) || "{}") || {};
+    } catch { return {}; }
+  });
+  const [calendarAccess, setCalendarAccess] = useState({});
+  const [calendarDismissed, setCalendarDismissed] = useState(false);
+  const calendarAuthorization = calendarAccess[reminderProfileKey];
+  useEffect(() => {
+    const expiresAt = Math.min(...Object.values(calendarAccess).filter(Boolean).map(grant => grant.expiresAt));
+    if (!Number.isFinite(expiresAt)) return undefined;
+    const timeout = window.setTimeout(() => {
+      const now = Date.now();
+      setCalendarAccess(current => Object.fromEntries(
+        Object.entries(current).filter(([, grant]) => grant && grant.expiresAt > now)
+      ));
+    }, Math.max(0, expiresAt - Date.now()));
+    return () => window.clearTimeout(timeout);
+  }, [calendarAccess]);
+  function saveCalendarPreferences(value) {
+    const next = { ...calendarPreferences, [reminderProfileKey]: value };
+    setCalendarPreferences(next);
+    if (storageConsent === "granted") {
+      try { window.localStorage.setItem(calendarPreferencesKey, JSON.stringify(next)); } catch { /* in-memory fallback */ }
+    }
+  }
+  function changeCalendarAccess(value) {
+    setCalendarAccess(current => ({ ...current, [reminderProfileKey]: value }));
+  }
   const [routineReminders, setRoutineReminders] = useState(() => {
     if (storageConsent !== "granted") return {};
     try {
@@ -1266,10 +1300,13 @@ function App() {
     setStorageConsentState(nextStatus);
     setRoutineReminders({});
     setReminderSpeechPreferences({});
+    setCalendarPreferences({});
+    setCalendarAccess({});
     setCompletedReminder(null);
     try {
       window.localStorage.removeItem(reminderStorageKey);
       window.localStorage.removeItem(reminderSpeechStorageKey);
+      window.localStorage.removeItem(calendarPreferencesKey);
     } catch {
       // Browser storage may be unavailable.
     }
@@ -2082,7 +2119,11 @@ function App() {
       const activity = sessionActivityRef.current;
       trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
       if (advanceAfterGuideCompletion(activity)) return;
-      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, new Date());
+      const completedAt = new Date();
+      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, completedAt);
+      const agendaWindows = calendarEnabled && CALENDAR_CLIENT_ID && activity === "brush"
+        ? getAgendaWindows(calendarPreferences[reminderProfileKey], completedAt) : [];
+      setCalendarDismissed(false);
       if (reminderEntries.length) {
         trackEvent("routine_reminders_shown", { shown_count: reminderEntries.length });
       }
@@ -2092,11 +2133,12 @@ function App() {
       setReminderReady(false);
       setCompletedReminder({
         profileKey: reminderProfileKey,
-        entries: reminderEntries
+        entries: reminderEntries,
+        agendaWindows
       });
       setBrushingPhase("complete");
     }
-  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder]);
+  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder, calendarEnabled, calendarPreferences]);
 
   function selectMetronome(reason) {
     metronomeReasonRef.current = reason;
@@ -3274,6 +3316,18 @@ function App() {
                 onChange={changeRoutineReminder}
                 startOpen={reminderSettingsOpen}
                 storageEnabled={storageConsent === "granted"}
+                calendarSettings={calendarEnabled && (
+                  <CalendarAgendaSettings
+                    preferences={calendarPreferences[reminderProfileKey]}
+                    authorization={calendarAuthorization}
+                    onChange={saveCalendarPreferences}
+                    onConnect={changeCalendarAccess}
+                    onDisconnect={() => {
+                      changeCalendarAccess(null);
+                      saveCalendarPreferences({});
+                    }}
+                  />
+                )}
               />
             }
             bpmData={bpmData}
@@ -3505,6 +3559,18 @@ function App() {
       )}
 
       {renderReminderOverlay()}
+      {calendarEnabled && !isFlossing && !reminderSettingsOpen && !calendarDismissed &&
+        brushingPhase === "complete" && completedReminder?.profileKey === reminderProfileKey &&
+        completedReminder.agendaWindows?.length > 0 && (reminderDismissed || completionReminders.length === 0) && (
+          <CalendarAgenda
+            windows={completedReminder.agendaWindows}
+            authorization={calendarAuthorization}
+            onConnect={changeCalendarAccess}
+            onDone={() => setCalendarDismissed(true)}
+            speak={reminderSpeechEnabled && !offlineModeChecked}
+            displaySeconds={reminderDisplaySeconds}
+          />
+        )}
       <footer className="credit-strip" id="credit">
         <p>
           {t("footer.poweredBy")}

@@ -1,0 +1,112 @@
+export const CALENDAR_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CALENDAR_CLIENT_ID?.trim();
+const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
+
+export function calendarAgendaAvailable(hostname) {
+  return ["dev.brushbeats.ca", "localhost", "127.0.0.1"].includes(hostname);
+}
+
+let identityScript;
+export function loadCalendarIdentity() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve(window.google.accounts.oauth2);
+  identityScript ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.onload = () => {
+      const oauth = window.google?.accounts?.oauth2;
+      if (oauth) resolve(oauth);
+      else reject(new Error("Google sign-in is unavailable"));
+    };
+    script.onerror = () => reject(new Error("Google sign-in is unavailable"));
+    document.head.append(script);
+  }).catch(error => {
+    identityScript = undefined;
+    throw error;
+  });
+  return identityScript;
+}
+
+export function connectCalendar(oauth) {
+  return new Promise((resolve, reject) => {
+    oauth.initTokenClient({
+      client_id: CALENDAR_CLIENT_ID,
+      scope: CALENDAR_SCOPE,
+      include_granted_scopes: false,
+      callback: response => {
+        if (!response.access_token || !oauth.hasGrantedAllScopes(response, CALENDAR_SCOPE)) {
+          reject(new Error("Calendar access was not granted"));
+          return;
+        }
+        resolve({ token: response.access_token, expiresAt: Date.now() + Number(response.expires_in) * 1000 });
+      },
+      error_callback: () => reject(new Error("Google sign-in did not complete"))
+    }).requestAccessToken();
+  });
+}
+
+function localDateKey(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map(value => String(value).padStart(2, "0")).join("-");
+}
+
+export function getAgendaWindows(preferences, now) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const dayAfter = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
+  if (now.getHours() < 12 && preferences?.morning) {
+    return [{ label: "Today", start: today, end: tomorrow, includeAllDay: true }];
+  }
+  if (now.getHours() < 18) return [];
+  return [
+    ...(preferences?.eveningToday ? [{ label: "Rest of today", start: now, end: tomorrow, includeAllDay: false }] : []),
+    ...(preferences?.eveningTomorrow ? [{ label: "Tomorrow", start: tomorrow, end: dayAfter, includeAllDay: true }] : [])
+  ];
+}
+
+export async function fetchAgenda(windows, authorization, signal) {
+  const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  const entries = [];
+  for (const { label, start, end, includeAllDay } of windows) {
+    const url = new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
+    url.search = new URLSearchParams({
+      timeMin: start.toISOString(),
+      timeMax: end.toISOString(),
+      singleEvents: "true",
+      orderBy: "startTime",
+      fields: "nextPageToken,items(summary,status,start(date,dateTime),end(date))"
+    });
+    const allDay = [];
+    const timed = [];
+    do {
+      const response = await fetch(url, {
+        headers: { Authorization: "Bearer " + authorization.token },
+        cache: "no-store",
+        signal
+      });
+      if (response.status === 401 || response.status === 403) return { reconnect: true };
+      if (!response.ok) throw new Error("Calendar unavailable");
+      const { items = [], nextPageToken } = await response.json();
+      for (const event of items) {
+        if (event.status === "cancelled") continue;
+        const title = event.summary?.trim() || "Untitled event";
+        const eventDate = event.start?.date;
+        if (eventDate) {
+          const date = localDateKey(start);
+          if (includeAllDay && eventDate <= date && (event.end?.date || "") > date) {
+            allDay.push({ label, text: "All day, " + title });
+          }
+          continue;
+        }
+        const eventStart = new Date(event.start?.dateTime);
+        if (eventStart >= start && eventStart < end) {
+          timed.push({ label, text: timeFormat.format(eventStart) + ", " + title });
+        }
+      }
+      if (nextPageToken) url.searchParams.set("pageToken", nextPageToken);
+      else url.searchParams.delete("pageToken");
+    } while (url.searchParams.has("pageToken"));
+    const matches = [...allDay, ...timed];
+    entries.push(...(matches.length ? matches : [{ label, text: "No events." }]));
+  }
+  return { entries };
+}
