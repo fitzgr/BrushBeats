@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-d874d44c64afd05cfa5f309261f2e9db34c0f01f",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "d874d44c64afd05cfa5f309261f2e9db34c0f01f",
+    "shortSha": "d874d44",
+    "timestamp": "2026-12-16T18:13:31-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Add upcoming calendar rotation and opt-in persistent Google connection",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-ca03f863e1903a7fd4e119b88dbb95dc435445e0",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "ca03f863e1903a7fd4e119b88dbb95dc435445e0",
+    "shortSha": "ca03f86",
+    "timestamp": "2026-12-16T17:00:42-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for localized calendar speech",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-55e60aa93763f519fa47c2c28e432cd763affffc",
     "kind": "commit",
     "source": "git-history",
