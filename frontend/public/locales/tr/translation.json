@@ -1,5 +1,7 @@
 {
   "calendarAgenda": {
+    "tomorrowIntro": "İşte yarının etkinlikleri.",
+    "tomorrowTransition": "Ve yarın için.",
     "today": "Bugün",
     "restOfToday": "Bugünün geri kalanı",
     "tomorrow": "Yarın",

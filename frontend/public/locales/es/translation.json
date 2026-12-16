@@ -1,5 +1,7 @@
 {
   "calendarAgenda": {
+    "tomorrowIntro": "Estos son los eventos de mañana.",
+    "tomorrowTransition": "Y para mañana.",
     "today": "Hoy",
     "restOfToday": "Resto del día",
     "tomorrow": "Mañana",

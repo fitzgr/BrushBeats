@@ -46,6 +46,35 @@ export function connectCalendar(oauth) {
   });
 }
 
+// Only a short-lived access token reaches browser JS; the refresh token stays server-side.
+export async function calendarConnectionRequest(action, profile, extra = {}) {
+  const response = await fetch("/api/calendar/" + action, {
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "BrushBeats" },
+    body: JSON.stringify({ profile, ...extra })
+  });
+  if (!response.ok) return null;
+  return response.json();
+}
+
+export function connectPersistentCalendar(oauth, profile) {
+  return new Promise((resolve, reject) => {
+    oauth.initCodeClient({
+      client_id: CALENDAR_CLIENT_ID, scope: CALENDAR_SCOPE,
+      include_granted_scopes: false, ux_mode: "popup",
+      callback: async response => {
+        try {
+          if (!response.code) throw new Error("No authorization code");
+          const grant = await calendarConnectionRequest("connect", profile, { code: response.code });
+          if (!grant?.token) throw new Error("Persistent connection failed");
+          resolve(grant);
+        } catch (error) { reject(error); }
+      },
+      error_callback: () => reject(new Error("Google sign-in did not complete"))
+    }).requestCode();
+  });
+}
+
 function localDateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map(value => String(value).padStart(2, "0")).join("-");
@@ -77,7 +106,12 @@ export function getAgendaWindows(preferences, now, eveningStart) {
   ];
 }
 
-export async function fetchAgenda(windows, authorization, signal) {
+export function getTodayPreviewWindows(now = new Date()) {
+  return [{ label: "Rest of today", start: now,
+    end: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), includeAllDay: false }];
+}
+
+export async function fetchAgenda(windows, authorization, signal, now) {
   const entries = [];
   for (const { label, start, end, includeAllDay } of windows) {
     const url = new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
@@ -111,7 +145,7 @@ export async function fetchAgenda(windows, authorization, signal) {
           continue;
         }
         const eventStart = new Date(event.start?.dateTime);
-        if (eventStart >= start && eventStart < end) {
+        if (eventStart >= start && eventStart < end && (!now || eventStart >= now)) {
           timed.push({ label, title, startsAt: eventStart.toISOString() });
         }
       }
@@ -127,13 +161,24 @@ export async function fetchAgenda(windows, authorization, signal) {
   return { entries };
 }
 
-export function advanceAgenda({ entries, index = 0 }, action) {
+export function pruneElapsedAgenda(state, now) {
+  if (!state?.entries?.length || !now) return state;
+  const { entries, index = 0 } = state;
+  const upcoming = entries.filter(entry => !entry.startsAt || new Date(entry.startsAt) >= now);
+  if (upcoming.length === entries.length) return state;
+  if (!upcoming.length) return { entries: [{ label: entries.map(entry => entry.label).filter((label, i, labels) => labels.indexOf(label) === i).join(" / "), empty: true }], index: 0 };
+  // Keep the selected event if possible; otherwise continue at the next surviving event.
+  const next = [...entries.slice(index), ...entries.slice(0, index)].find(entry => upcoming.includes(entry));
+  return { entries: upcoming, index: upcoming.indexOf(next) };
+}
+
+export function advanceAgenda({ entries, index = 0 }, action, now) {
   if (action === "dismiss") {
     const remaining = entries.filter((_, position) => position !== index);
-    return { entries: remaining, index: index < remaining.length ? index : 0 };
+    return pruneElapsedAgenda({ entries: remaining, index: index < remaining.length ? index : 0 }, now);
   }
   const step = action === "previous" ? -1 : 1;
-  return { entries, index: (index + step + entries.length) % entries.length };
+  return pruneElapsedAgenda({ entries, index: (index + step + entries.length) % entries.length }, now);
 }
 
 
@@ -166,6 +211,17 @@ export function localizeCalendarEntry(entry, language, translate) {
     hour: "numeric", minute: "2-digit"
   }).format(new Date(entry.startsAt));
   return { label, text: time + ", " + title };
+}
+
+export function calendarAgendaHeading(entries, index, translatedLabel, translate) {
+  const entry = entries?.[index];
+  if (!entry || (index !== 0 && entries[index - 1].label === entry.label)) return "";
+  if (entry.label === "Tomorrow" && !entry.empty) {
+    return translate("calendarAgenda." + (index === 0 ? "tomorrowIntro" : "tomorrowTransition"), {
+      defaultValue: index === 0 ? "Here are tomorrow’s events." : "And for tomorrow."
+    }) + " ";
+  }
+  return translatedLabel + ". ";
 }
 
 export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, synthesis, Utterance, displaySeconds, onAdvance, timers = globalThis }) {

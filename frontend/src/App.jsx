@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
-import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey } from "./lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey, calendarConnectionRequest } from "./lib/calendarAgenda";
 import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, resolveEveningStart } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
@@ -426,6 +426,25 @@ function App() {
   const [calendarAccess, setCalendarAccess] = useState({});
   const [calendarDismissed, setCalendarDismissed] = useState(false);
   const calendarAuthorization = calendarAccess[reminderProfileKey];
+  const persistentCalendarEnabled = calendarEnabled && storageConsent === "granted" && window.location.hostname === "dev.brushbeats.ca";
+  useEffect(() => {
+    if (!persistentCalendarEnabled) return;
+    let active = true;
+    calendarConnectionRequest("renew", reminderProfileKey).then(grant => {
+      if (active && grant?.token) setCalendarAccess(current => current[reminderProfileKey] ? current : ({ ...current, [reminderProfileKey]: grant }));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [persistentCalendarEnabled, reminderProfileKey]);
+  useEffect(() => {
+    if (!persistentCalendarEnabled || !calendarAuthorization?.persistent) return;
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      calendarConnectionRequest("renew", reminderProfileKey).then(grant => {
+        if (active && grant?.token) setCalendarAccess(current => current[reminderProfileKey] === calendarAuthorization ? ({ ...current, [reminderProfileKey]: grant }) : current);
+      }).catch(() => {});
+    }, Math.max(0, calendarAuthorization.expiresAt - Date.now() - 60000));
+    return () => { active = false; window.clearTimeout(timeout); };
+  }, [persistentCalendarEnabled, reminderProfileKey, calendarAuthorization]);
   useEffect(() => {
     const expiresAt = Math.min(...Object.values(calendarAccess).filter(Boolean).map(grant => grant.expiresAt));
     if (!Number.isFinite(expiresAt)) return undefined;
@@ -1338,6 +1357,9 @@ function App() {
   }
 
   async function handleDeclineStorage() {
+    if (window.location.hostname === "dev.brushbeats.ca") {
+      try { await calendarConnectionRequest("forget-device", reminderProfileKey); } catch { /* unavailable; Google account can revoke access */ }
+    }
     const nextStatus = setStorageConsent(false);
     setStorageConsentState(nextStatus);
     setRoutineReminders({});
@@ -3374,9 +3396,16 @@ function App() {
                     eveningStart={reminderEveningStart}
                     preferences={calendarPreferences[reminderProfileKey]}
                     authorization={calendarAuthorization}
+                    profile={reminderProfileKey}
+                    storageEnabled={persistentCalendarEnabled}
                     onChange={saveCalendarPreferences}
                     onConnect={changeCalendarAccess}
-                    onDisconnect={() => {
+                    onDisconnect={async () => {
+                      if (persistentCalendarEnabled && (calendarAuthorization?.persistent || !calendarAuthorization)) {
+                        try {
+                          if (!(await calendarConnectionRequest("forget", reminderProfileKey))?.ok) throw new Error("failed");
+                        } catch { window.alert("Could not forget the saved Google connection. Try again when online."); return; }
+                      }
                       changeCalendarAccess(null);
                       saveCalendarPreferences({});
                     }}
@@ -3619,6 +3648,8 @@ function App() {
           <CalendarAgenda
             windows={completedReminder.agendaWindows}
             authorization={calendarAuthorization}
+            profile={reminderProfileKey}
+            storageEnabled={persistentCalendarEnabled}
             onConnect={changeCalendarAccess}
             onDone={() => setCalendarDismissed(true)}
             speak={calendarSpeechEnabled}

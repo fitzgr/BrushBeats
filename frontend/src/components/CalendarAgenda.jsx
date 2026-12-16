@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, connectPersistentCalendar, calendarConnectionRequest, fetchAgenda, advanceAgenda, getTodayPreviewWindows, pruneElapsedAgenda, calendarAgendaHeading, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "../lib/calendarAgenda";
 
-function CalendarConnect({ onConnect }) {
+function CalendarConnect({ onConnect, profile, storageEnabled }) {
   const [oauth, setOauth] = useState(null);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
+  const [persistentAvailable, setPersistentAvailable] = useState(false);
+  const [stayConnected, setStayConnected] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (storageEnabled && window.location.hostname === "dev.brushbeats.ca") {
+      calendarConnectionRequest("status", profile).then(result => {
+        if (active) setPersistentAvailable(result?.configured === true);
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [profile, storageEnabled]);
 
   useEffect(() => {
     let active = true;
@@ -22,13 +33,18 @@ function CalendarConnect({ onConnect }) {
 
   return (
     <>
+      {storageEnabled && <label>
+        <input type="checkbox" checked={stayConnected && persistentAvailable} disabled={!persistentAvailable || loading}
+          onChange={event => setStayConnected(event.target.checked)} /> Stay connected on this device
+        {!persistentAvailable && <small> Persistent sign-in is awaiting Dev server setup.</small>}
+      </label>}
       <button type="button" className="action-btn secondary" disabled={!oauth || loading} onClick={async () => {
         setStatus("");
         setLoading(true);
         try {
-          onConnect(await connectCalendar(oauth));
+          onConnect(await (stayConnected && storageEnabled && persistentAvailable ? connectPersistentCalendar(oauth, profile) : connectCalendar(oauth)));
         } catch {
-          setStatus("Google Calendar connection did not complete. Try again to allow access.");
+          setStatus(stayConnected ? "Persistent Google connection did not complete. Try again; if needed, revoke the previous BrushBeats permission in your Google Account and reconnect, or use session-only access." : "Google Calendar connection did not complete. Try again to allow access.");
         } finally {
           setLoading(false);
         }
@@ -39,7 +55,7 @@ function CalendarConnect({ onConnect }) {
   );
 }
 
-export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, onSpeakChange, silentMode, displaySeconds, eveningStart }) {
+export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, onSpeakChange, silentMode, displaySeconds, eveningStart, profile, storageEnabled }) {
   const [preview, setPreview] = useState(null);
   const privacy = useRef(null);
   const [open, setOpen] = useState(false);
@@ -56,10 +72,10 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           {!CALENDAR_CLIENT_ID && <p>Google sign-in is awaiting DEV setup. The sample agenda uses fictional events.</p>}
           <p><strong>Session only (default).</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnecting clears the token in this tab and turns off agenda reminders for this profile in this browser. Google may still remember your permission.</p>
           <p>Google grants read-only access to events on calendars you own. Your browser gets times and titles directly from your main Google Calendar. BrushBeats keeps them out of its servers, analytics and saved reminders. Spoken agendas use an on-device voice. Otherwise, events appear on screen.</p>
-          <p><strong>Planned option: Stay connected on this device.</strong> If you opt in, BrushBeats would store an encrypted credential on its server that allows it to renew read access. Your agenda would still go directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
+          <p><strong>Optional: Stay connected on this device.</strong> If you opt in, BrushBeats stores an encrypted credential on its server that allows it to renew read access. Your agenda still goes directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
           <ul>
-            <li><strong>Forget BrushBeats on this device</strong> would remove this browser’s BrushBeats connection and its saved credential.</li>
-            <li><strong>Disconnect BrushBeats on all devices</strong> would remove saved credentials and revoke this Google account’s permissions for BrushBeats across devices. This could also affect other BrushBeats features that use the same Google authorization.</li>
+            <li><strong>Forget BrushBeats on this device</strong> removes the saved connection for this profile.</li>
+            <li><strong>Revoke Google permission</strong> in your Google Account to end BrushBeats authorization on all devices.</li>
           </ul>
           <p>You can revoke BrushBeats access anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
           <p><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></p>
@@ -75,23 +91,29 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
         {authorization
           ? (
             <>
-              <small id="calendar-disconnect-help">Ends calendar access in this tab and turns off agenda reminders for this BrushBeats profile in this browser. Your other devices stay connected. Your Google account, calendar events and phone sync stay as they are.</small>
+              {authorization.persistent ? <p role="status">Google Calendar stays connected on this device.</p> : storageEnabled && <CalendarConnect onConnect={onConnect} profile={profile} storageEnabled={storageEnabled} />}
+              <small id="calendar-disconnect-help">Ends calendar access for this BrushBeats profile and turns off its agenda reminders. Your other devices stay connected. Your Google account, calendar events and phone sync stay as they are.</small>
               <button type="button" className="action-btn secondary" aria-describedby="calendar-disconnect-help" onClick={onDisconnect}>
-                Disconnect BrushBeats in this tab
+                {authorization.persistent ? "Forget Google Calendar on this device" : "Disconnect BrushBeats in this tab"}
               </button>
             </>
           )
-          : open && <CalendarConnect onConnect={onConnect} />}
+          : open && <>
+            <CalendarConnect onConnect={onConnect} profile={profile} storageEnabled={storageEnabled} />
+            {storageEnabled && <button type="button" className="action-btn secondary" onClick={onDisconnect}>Forget any saved calendar connection</button>}
+          </>}
         <button type="button" className="action-btn secondary" onClick={() => setPreview("sample")}>
           Preview sample agenda
         </button>
         {authorization && <button type="button" className="action-btn" onClick={() => {
-          setPreview(getAgendaWindows({ morning: true }, new Date(new Date().setHours(9, 0, 0, 0))));
+          setPreview(getTodayPreviewWindows());
         }}>Preview today’s calendar</button>}
         {preview && <CalendarAgenda
           sample={preview === "sample"}
           windows={preview}
           authorization={authorization}
+          profile={profile}
+          storageEnabled={storageEnabled}
           onConnect={onConnect}
           speak={speak}
           onSpeakChange={onSpeakChange}
@@ -127,7 +149,7 @@ function buildSampleEntries() {
   ];
 }
 
-export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, onSpeakChange, silentMode, displaySeconds }) {
+export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, onSpeakChange, silentMode, displaySeconds, profile, storageEnabled }) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage || i18n.language || "en";
   const [result, setResult] = useState(() => sample ? { entries: buildSampleEntries() } : null);
@@ -138,14 +160,14 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
 
   function dismissEvent() {
     if (entries.length === 1) onDone();
-    else setResult(current => advanceAgenda(current, "dismiss"));
+    else setResult(current => advanceAgenda(current, "dismiss", sample ? undefined : new Date()));
   }
 
   useEffect(() => {
     if (sample || needsConnection) return undefined;
     const controller = new AbortController();
-    fetchAgenda(windows, authorization, controller.signal).then(next => {
-      if (!controller.signal.aborted) setResult(next);
+    fetchAgenda(windows, authorization, controller.signal, new Date()).then(next => {
+      if (!controller.signal.aborted) setResult(pruneElapsedAgenda(next, new Date()));
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ unavailable: true });
     });
@@ -167,7 +189,7 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
   const localized = entry ? localizeCalendarEntry(entry, language, t) : null;
   const eventText = localized?.text;
   const eventLabel = localized?.label;
-  const heading = entry && (index === 0 || entries[index - 1].label !== entry.label) ? eventLabel + ". " : "";
+  const heading = calendarAgendaHeading(entries, index, eventLabel, t);
 
   useEffect(() => {
     if (!entry) return;
@@ -176,9 +198,9 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
       synthesis: window.speechSynthesis,
       Utterance: window.SpeechSynthesisUtterance,
       displaySeconds,
-      onAdvance: () => setResult(current => current === result ? advanceAgenda(current, "next") : current)
+      onAdvance: () => setResult(current => current === result ? advanceAgenda(current, "next", sample ? undefined : new Date()) : current)
     });
-  }, [entry, eventText, heading, result, readingEnabled, voice, displaySeconds]);
+  }, [entry, eventText, heading, result, readingEnabled, voice, displaySeconds, sample]);
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">
@@ -193,7 +215,7 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
         ) : needsConnection || result?.reconnect ? (
           <>
             <p>Connect Google Calendar to see your agenda.</p>
-            <CalendarConnect onConnect={next => {
+            <CalendarConnect profile={profile} storageEnabled={storageEnabled} onConnect={next => {
               setResult(null);
               onConnect(next);
             }} />
@@ -206,8 +228,8 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
               <button type="button" className="action-btn" onClick={dismissEvent}>Dismiss this event</button>
               {entries.length > 1 && (
                 <>
-                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "previous"))}>Previous</button>
-                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "next"))}>Next</button>
+                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "previous", sample ? undefined : new Date()))}>Previous</button>
+                  <button type="button" className="action-btn secondary" onClick={() => setResult(current => advanceAgenda(current, "next", sample ? undefined : new Date()))}>Next</button>
                 </>
               )}
             </>

@@ -199,3 +199,20 @@ test("calendar speech and display localize the date labels and times without cha
   assert.equal(localizeCalendarEntry({ label: "Today", empty: true }, "es", translate("es")).text, "No hay eventos.");
   assert.equal(localizeCalendarEntry({ ...allDay, sampleKey: "sampleBirthday" }, "tr", translate("tr")).text, "Tüm gün, Doğum günü");
 });
+
+test("live preview begins now and rotation drops elapsed timed events", async () => {
+  const { getTodayPreviewWindows, pruneElapsedAgenda, calendarAgendaHeading } = await import("./calendarAgenda.js");
+  const now = new Date(2026, 11, 16, 17, 31);
+  const [window] = getTodayPreviewWindows(now);
+  assert.equal(window.start.getTime(), now.getTime());
+  assert.equal(window.includeAllDay, false);
+  const past = { label: "Rest of today", startsAt: new Date(2026, 11, 16, 17).toISOString() };
+  const future = { label: "Rest of today", startsAt: new Date(2026, 11, 16, 18).toISOString() };
+  const tomorrow = { label: "Tomorrow", allDay: true };
+  const pruned = pruneElapsedAgenda({ entries: [past, future, tomorrow] }, now);
+  assert.deepEqual(pruned.entries, [future, tomorrow]);
+  assert.equal(pruned.index, 0);
+  const translate = (key, options) => options.defaultValue;
+  assert.equal(calendarAgendaHeading(pruned.entries, 1, "Tomorrow", translate), "And for tomorrow. ");
+  assert.equal(calendarAgendaHeading([tomorrow], 0, "Tomorrow", translate), "Here are tomorrow’s events. ");
+});
