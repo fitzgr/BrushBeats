@@ -438,20 +438,26 @@ function App() {
   useEffect(() => {
     if (!persistentCalendarEnabled || !calendarAuthorization?.persistent) return;
     let active = true;
-    const timeout = window.setTimeout(() => {
-      calendarConnectionRequest("renew", reminderProfileKey).then(grant => {
-        if (active && grant?.token) setCalendarAccess(current => current[reminderProfileKey] === calendarAuthorization ? ({ ...current, [reminderProfileKey]: grant }) : current);
-      }).catch(() => {});
-    }, Math.max(0, calendarAuthorization.expiresAt - Date.now() - 60000));
+    let timeout;
+    async function renew() {
+      const grant = await calendarConnectionRequest("renew", reminderProfileKey).catch(() => null);
+      if (!active) return;
+      if (!grant?.token && calendarAuthorization.expiresAt > Date.now()) {
+        timeout = window.setTimeout(renew, Math.min(15000, calendarAuthorization.expiresAt - Date.now()));
+        return;
+      }
+      setCalendarAccess(current => current[reminderProfileKey] === calendarAuthorization ? ({ ...current, [reminderProfileKey]: grant?.token ? grant : null }) : current);
+    }
+    timeout = window.setTimeout(renew, Math.max(0, calendarAuthorization.expiresAt - Date.now() - 60000));
     return () => { active = false; window.clearTimeout(timeout); };
   }, [persistentCalendarEnabled, reminderProfileKey, calendarAuthorization]);
   useEffect(() => {
-    const expiresAt = Math.min(...Object.values(calendarAccess).filter(Boolean).map(grant => grant.expiresAt));
+    const expiresAt = Math.min(...Object.values(calendarAccess).filter(grant => grant && !grant.persistent).map(grant => grant.expiresAt));
     if (!Number.isFinite(expiresAt)) return undefined;
     const timeout = window.setTimeout(() => {
       const now = Date.now();
       setCalendarAccess(current => Object.fromEntries(
-        Object.entries(current).filter(([, grant]) => grant && grant.expiresAt > now)
+        Object.entries(current).filter(([, grant]) => grant && (grant.persistent || grant.expiresAt > now))
       ));
     }, Math.max(0, expiresAt - Date.now()));
     return () => window.clearTimeout(timeout);
