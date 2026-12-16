@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-75cd20e5cf2a056d5392ef40e977b2ae3db06e09",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "75cd20e5cf2a056d5392ef40e977b2ae3db06e09",
+    "shortSha": "75cd20e",
+    "timestamp": "2026-12-16T15:28:28-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Publish standalone BrushBeats privacy and terms pages",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-22ecc45d367e0d3ecab2a2d736d57ff57bc4371a",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "22ecc45d367e0d3ecab2a2d736d57ff57bc4371a",
+    "shortSha": "22ecc45",
+    "timestamp": "2026-12-16T12:58:03-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for looping calendar reminders",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-19b6a89586055ba393178d0445d527197658975a",
     "kind": "commit",
     "source": "git-history",
