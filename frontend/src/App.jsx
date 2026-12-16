@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
-import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows } from "./lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey } from "./lib/calendarAgenda";
 import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, resolveEveningStart } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
@@ -15,7 +15,7 @@ import { archiveHouseholdMember, loadHouseholdManagement, removeHouseholdMember,
 import { initializePhase2Migration } from "./db/migrationService";
 import { loadUserProgressDashboard } from "./db/progressDashboardService";
 import { completeHouseholdOnboarding, saveHouseholdOnboardingDraft, setHouseholdOnboardingUiDismissed } from "./db/householdSetupService";
-import { createBrushingSession, logToothChange, updateUser } from "./db/storeHelpers";
+import { createBrushingSession, logToothChange, updateUser, getAppSetting, setAppSetting } from "./db/storeHelpers";
 import { getUserScopedState, saveUserScopedDefaults, saveUserScopedFavoriteSongs, saveUserScopedLastSession } from "./db/userScopedStateService";
 import { getLanguageFallbackInfo, setPreferredSupportedLanguage } from "./i18n.ts";
 import { getSongs } from "./api/client";
@@ -401,6 +401,28 @@ function App() {
       return JSON.parse(window.localStorage.getItem(calendarPreferencesKey) || "{}") || {};
     } catch { return {}; }
   });
+  // Only the boolean preference is persisted, never calendar event content.
+  const [calendarSpeechSaved, setCalendarSpeechSaved] = useState({});
+  const [calendarSpeechChanges, setCalendarSpeechChanges] = useState({});
+  const calendarSpeechEnabled = (calendarSpeechChanges[reminderProfileKey] ?? calendarSpeechSaved[reminderProfileKey]) === true;
+  const calendarSpeechStorageReady = calendarEnabled && storageConsent === "granted" && dbStatus.ready;
+  useEffect(() => {
+    if (!calendarSpeechStorageReady) return;
+    let active = true;
+    getAppSetting(calendarSpeechSettingKey(reminderProfileKey)).then(setting => {
+      if (active) setCalendarSpeechSaved(current => ({ ...current, [reminderProfileKey]: setting?.value === true }));
+    }).catch(() => { /* retain the session setting if storage is unavailable */ });
+    return () => { active = false; };
+  }, [calendarSpeechStorageReady, reminderProfileKey]);
+  useEffect(() => {
+    if (!calendarSpeechStorageReady) return;
+    for (const [profile, enabled] of Object.entries(calendarSpeechChanges)) {
+      setAppSetting(calendarSpeechSettingKey(profile), enabled).catch(() => { /* session-only fallback */ });
+    }
+  }, [calendarSpeechStorageReady, calendarSpeechChanges]);
+  function changeCalendarSpeechEnabled(enabled) {
+    setCalendarSpeechChanges(current => ({ ...current, [reminderProfileKey]: enabled === true }));
+  }
   const [calendarAccess, setCalendarAccess] = useState({});
   const [calendarDismissed, setCalendarDismissed] = useState(false);
   const calendarAuthorization = calendarAccess[reminderProfileKey];
@@ -1322,6 +1344,8 @@ function App() {
     setReminderEveningStarts({});
     setReminderSpeechPreferences({});
     setCalendarPreferences({});
+    setCalendarSpeechSaved({});
+    setCalendarSpeechChanges({});
     setCalendarAccess({});
     setCompletedReminder(null);
     try {
@@ -3343,7 +3367,9 @@ function App() {
                 calendarSettings={calendarEnabled && (
                   <CalendarAgendaSettings
                     key={reminderProfileKey}
-                    speak={reminderSpeechEnabled && !workflowPreferences.brush.offlineModeEnabled}
+                    speak={calendarSpeechEnabled}
+                    onSpeakChange={changeCalendarSpeechEnabled}
+                    silentMode={workflowPreferences.brush.offlineModeEnabled}
                     displaySeconds={reminderDisplaySeconds}
                     eveningStart={reminderEveningStart}
                     preferences={calendarPreferences[reminderProfileKey]}
@@ -3595,7 +3621,9 @@ function App() {
             authorization={calendarAuthorization}
             onConnect={changeCalendarAccess}
             onDone={() => setCalendarDismissed(true)}
-            speak={reminderSpeechEnabled && !offlineModeChecked}
+            speak={calendarSpeechEnabled}
+            onSpeakChange={changeCalendarSpeechEnabled}
+            silentMode={offlineModeChecked}
             displaySeconds={reminderDisplaySeconds}
           />
         )}

@@ -136,3 +136,56 @@ export function advanceAgenda({ entries, index = 0 }, action) {
   const step = action === "previous" ? -1 : 1;
   return { entries, index: (index + step + entries.length) % entries.length };
 }
+
+
+// Store a boolean in the existing IndexedDB appSettings store, scoped to the profile.
+export function calendarSpeechSettingKey(profile) {
+  return "calendarAgenda.spoken." + profile;
+}
+
+export function selectCalendarVoice(voices = []) {
+  const local = voices.filter(voice => voice.localService === true);
+  return local.find(voice => voice.default) || local[0] || null;
+}
+
+export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, synthesis, Utterance, displaySeconds, onAdvance, timers = globalThis }) {
+  let timeout;
+  let watchdog;
+  let utterance;
+  let finished = false;
+  let cancelled = false;
+  function advance() {
+    if (finished || cancelled) return;
+    finished = true;
+    timers.clearTimeout(watchdog);
+    if (!entry.empty) timeout = timers.setTimeout(onAdvance, displaySeconds * 1000);
+  }
+  if (speak && voice?.localService === true && synthesis && Utterance) {
+    try {
+      utterance = new Utterance(heading + entry.text);
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      utterance.onend = advance;
+      utterance.onerror = advance;
+      watchdog = timers.setTimeout(() => {
+        advance();
+        synthesis.cancel();
+      }, 30000);
+      synthesis.speak(utterance);
+    } catch {
+      advance();
+    }
+  } else {
+    advance();
+  }
+  return () => {
+    cancelled = true;
+    timers.clearTimeout(timeout);
+    timers.clearTimeout(watchdog);
+    if (utterance) {
+      utterance.onend = null;
+      utterance.onerror = null;
+      if (!finished) synthesis.cancel();
+    }
+  };
+}

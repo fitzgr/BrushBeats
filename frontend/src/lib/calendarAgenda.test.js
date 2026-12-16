@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions } from "./calendarAgenda.js";
+import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions, calendarSpeechSettingKey, selectCalendarVoice, startAgendaEntryPlayback } from "./calendarAgenda.js";
 
 test("the agenda is enabled only on development and local hosts", () => {
   assert.equal(calendarAgendaAvailable("dev.brushbeats.ca"), true);
@@ -90,4 +90,80 @@ test("both evening options use the shared cutoff, including minutes", () => {
   assert.match(options[1][1], /7:30\s*PM/i);
   assert.match(options[2][1], /7:30\s*PM/i);
   assert.deepEqual(getAgendaWindows({ eveningToday: true }, at(11, 30), "11:30").map(window => window.label), ["Rest of today"]);
+});
+
+test("calendar speech settings are separately keyed by profile", () => {
+  assert.notEqual(calendarSpeechSettingKey("guest"), calendarSpeechSettingKey("profile:one"));
+  assert.notEqual(calendarSpeechSettingKey("profile:one"), calendarSpeechSettingKey("profile:two"));
+  assert.equal(calendarSpeechSettingKey("guest"), "calendarAgenda.spoken.guest");
+});
+
+const localVoice = { localService: true, default: false, lang: "en-CA" };
+test("calendar speech uses only on-device voices, including non-default Android voices", () => {
+  const remote = { localService: false, default: true };
+  const defaultLocal = { localService: true, default: true };
+  assert.equal(selectCalendarVoice([remote]), null);
+  assert.equal(selectCalendarVoice([remote, localVoice]), localVoice);
+  assert.equal(selectCalendarVoice([localVoice, defaultLocal]), defaultLocal);
+});
+
+function playbackFixture(speak, entry = { text: "7:30 PM, Team meeting" }, voice = localVoice) {
+  const pending = new Map();
+  let nextId = 0;
+  const timers = {
+    setTimeout(callback, delay) { const id = ++nextId; pending.set(id, { callback, delay }); return id; },
+    clearTimeout(id) { pending.delete(id); }
+  };
+  const spoken = [];
+  let advanced = 0;
+  let cancelled = 0;
+  const synthesis = { speak(utterance) { spoken.push(utterance); }, cancel() { cancelled++; } };
+  class Utterance { constructor(text) { this.text = text; } }
+  const stop = startAgendaEntryPlayback({ entry, heading: "Tomorrow. ", speak, voice, synthesis, Utterance, displaySeconds: 3, onAdvance: () => advanced++, timers });
+  return { pending, spoken, stop, get advanced() { return advanced; }, get cancelled() { return cancelled; }, run(delay) {
+    const [id, task] = [...pending].find(([, item]) => item.delay === delay);
+    pending.delete(id);
+    task.callback();
+  } };
+}
+
+test("visual-only rotation does not speak and advances after the display time", () => {
+  const fixture = playbackFixture(false);
+  assert.equal(fixture.spoken.length, 0);
+  fixture.run(3000);
+  assert.equal(fixture.advanced, 1);
+  fixture.stop();
+});
+
+test("spoken rotation waits until the time and title finish, then the pause", () => {
+  const fixture = playbackFixture(true);
+  assert.equal(fixture.spoken[0].text, "Tomorrow. 7:30 PM, Team meeting");
+  assert.equal(fixture.advanced, 0);
+  assert.deepEqual([...fixture.pending.values()].map(task => task.delay), [30000]);
+  fixture.spoken[0].onend();
+  assert.deepEqual([...fixture.pending.values()].map(task => task.delay), [3000]);
+  fixture.run(3000);
+  assert.equal(fixture.advanced, 1);
+  fixture.stop();
+});
+
+test("switching speech off mid-event cancels the old utterance and timers", () => {
+  const fixture = playbackFixture(true);
+  const oldEnd = fixture.spoken[0].onend;
+  fixture.stop();
+  oldEnd();
+  assert.equal(fixture.cancelled, 1);
+  assert.equal(fixture.pending.size, 0);
+  assert.equal(fixture.advanced, 0);
+});
+
+test("a remote-only voice falls back to silent rotation; empty agendas never loop", () => {
+  const fixture = playbackFixture(true, undefined, { localService: false });
+  assert.equal(fixture.spoken.length, 0);
+  fixture.run(3000);
+  assert.equal(fixture.advanced, 1);
+  const empty = playbackFixture(true, { text: "No events.", empty: true });
+  empty.spoken[0].onend();
+  assert.equal(empty.pending.size, 0);
+  empty.stop();
 });

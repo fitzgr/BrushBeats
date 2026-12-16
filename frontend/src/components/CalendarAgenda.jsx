@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, startAgendaEntryPlayback } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect }) {
   const [oauth, setOauth] = useState(null);
@@ -38,7 +38,7 @@ function CalendarConnect({ onConnect }) {
   );
 }
 
-export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, displaySeconds, eveningStart }) {
+export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, onSpeakChange, silentMode, displaySeconds, eveningStart }) {
   const [preview, setPreview] = useState(null);
   const privacy = useRef(null);
   const [open, setOpen] = useState(false);
@@ -70,6 +70,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
             {" "}{label}
           </label>
         ))}
+        <CalendarSpeechSwitch speak={speak} onSpeakChange={onSpeakChange} silentMode={silentMode} />
         {authorization
           ? (
             <>
@@ -92,11 +93,26 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           authorization={authorization}
           onConnect={onConnect}
           speak={speak}
+          onSpeakChange={onSpeakChange}
+          silentMode={silentMode}
           displaySeconds={displaySeconds}
           onDone={() => setPreview(null)}
         />}
       </div>
     </details>
+  );
+}
+
+function CalendarSpeechSwitch({ speak, onSpeakChange, silentMode, voiceUnavailable = false }) {
+  return (
+    <div style={{ width: "100%" }}>
+      <label style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
+        <input type="checkbox" role="switch" checked={speak === true} onChange={event => onSpeakChange(event.target.checked)} />
+        <span>Enable spoken calendar</span>
+      </label>
+      {speak && silentMode && <small>Silent mode is on; calendar events will be displayed only.</small>}
+      {speak && !silentMode && voiceUnavailable && <small>No on-device speech voice is available. Calendar events will be displayed only.</small>}
+    </div>
   );
 }
 
@@ -106,7 +122,7 @@ const sampleEntries = [
   { label: "Tomorrow", text: "All day, Birthday" }
 ];
 
-export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, displaySeconds }) {
+export function CalendarAgenda({ sample = false, windows, authorization, onConnect, onDone, speak, onSpeakChange, silentMode, displaySeconds }) {
   const [result, setResult] = useState(sample ? { entries: sampleEntries } : null);
   const needsConnection = !sample && !authorization;
   const entries = result?.entries;
@@ -129,58 +145,34 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
     return () => controller.abort();
   }, [sample, authorization, needsConnection, windows]);
 
+  const [voice, setVoice] = useState(() => selectCalendarVoice(window.speechSynthesis?.getVoices() || []));
   useEffect(() => {
-    if (!entry) return undefined;
     const synthesis = window.speechSynthesis;
-    const voice = speak && synthesis?.getVoices().find(option => option.default && option.localService);
-    let timeout;
-    let watchdog;
-    let utterance;
-    let finished = false;
-    function advance() {
-      if (finished) return;
-      finished = true;
-      window.clearTimeout(watchdog);
-      if (!entry.empty) {
-        timeout = window.setTimeout(() => {
-          setResult(current => current === result ? advanceAgenda(current, "next") : current);
-        }, displaySeconds * 1000);
-      }
-    }
-    if (voice && window.SpeechSynthesisUtterance) {
-      try {
-        const heading = index === 0 || entries[index - 1].label !== entry.label ? entry.label + ". " : "";
-        utterance = new window.SpeechSynthesisUtterance(heading + entry.text);
-        utterance.voice = voice;
-        utterance.lang = voice.lang;
-        utterance.onend = advance;
-        utterance.onerror = advance;
-        watchdog = window.setTimeout(() => {
-          advance();
-          synthesis.cancel();
-        }, 30000);
-        synthesis.speak(utterance);
-      } catch {
-        advance();
-      }
-    } else {
-      advance();
-    }
-    return () => {
-      window.clearTimeout(timeout);
-      window.clearTimeout(watchdog);
-      if (utterance) {
-        utterance.onend = null;
-        utterance.onerror = null;
-        if (!finished) synthesis.cancel();
-      }
-    };
-  }, [entry, entries, index, result, speak, displaySeconds]);
+    if (!synthesis) return;
+    const updateVoice = () => setVoice(selectCalendarVoice(synthesis.getVoices()));
+    synthesis.addEventListener?.("voiceschanged", updateVoice);
+    updateVoice();
+    return () => synthesis.removeEventListener?.("voiceschanged", updateVoice);
+  }, []);
+
+  const readingEnabled = speak === true && !silentMode;
+  useEffect(() => {
+    if (!entry) return;
+    const heading = index === 0 || entries[index - 1].label !== entry.label ? entry.label + ". " : "";
+    return startAgendaEntryPlayback({
+      entry, heading, speak: readingEnabled, voice,
+      synthesis: window.speechSynthesis,
+      Utterance: window.SpeechSynthesisUtterance,
+      displaySeconds,
+      onAdvance: () => setResult(current => current === result ? advanceAgenda(current, "next") : current)
+    });
+  }, [entry, entries, index, result, readingEnabled, voice, displaySeconds]);
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">
       <section className="brain-challenge-modal" style={{ maxHeight: "85dvh", overflowY: "auto" }} role="dialog" aria-modal="true" aria-label={sample ? "Sample agenda" : "Calendar agenda"} onKeyDown={event => { if (event.key === "Escape") onDone(); }}>
         <h3>{sample ? "Sample agenda" : "Calendar agenda"}</h3>
+        <CalendarSpeechSwitch speak={speak} onSpeakChange={onSpeakChange} silentMode={silentMode} voiceUnavailable={!voice || !window.SpeechSynthesisUtterance} />
         {entry ? (
           <>
             <p><strong>{entry.label}</strong> · {index + 1} of {entries.length}</p>
