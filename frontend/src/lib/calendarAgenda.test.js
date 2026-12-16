@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows } from "./calendarAgenda.js";
+import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions } from "./calendarAgenda.js";
 
 test("the agenda is enabled only on development and local hosts", () => {
   assert.equal(calendarAgendaAvailable("dev.brushbeats.ca"), true);
@@ -75,4 +75,19 @@ test("an empty agenda is a single non-repeating status", async context => {
   const { entries } = await fetchAgenda(windows, { token: "test" });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].empty, true);
+});
+
+test("both evening options use the shared cutoff, including minutes", () => {
+  const preferences = { morning: true, eveningToday: true, eveningTomorrow: true };
+  const at = (hour, minute) => new Date(2026, 11, 16, hour, minute);
+  assert.deepEqual(getAgendaWindows(preferences, at(19, 29), "19:30"), []);
+  const windows = getAgendaWindows(preferences, at(19, 30), "19:30");
+  assert.deepEqual(windows.map(window => window.label), ["Rest of today", "Tomorrow"]);
+  assert.equal(windows[0].start.getTime(), at(19, 30).getTime());
+  assert.equal(windows[1].start.getHours(), 0);
+  assert.deepEqual(getAgendaWindows(preferences, at(9, 0), "19:30").map(window => window.label), ["Today"]);
+  const options = getAgendaOptions("19:30", "en-US");
+  assert.match(options[1][1], /7:30\s*PM/i);
+  assert.match(options[2][1], /7:30\s*PM/i);
+  assert.deepEqual(getAgendaWindows({ eveningToday: true }, at(11, 30), "11:30").map(window => window.label), ["Rest of today"]);
 });

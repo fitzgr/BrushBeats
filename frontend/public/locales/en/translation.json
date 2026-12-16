@@ -419,6 +419,7 @@
       "evening": "Evenings only",
       "morningEnd": "Morning ends at",
       "cutoff": "Evening starts at",
+      "sharedEveningHint": "Applies to all evening reminders and the evening Google Calendar agenda.",
       "remove": "Remove reminder",
       "add": "Add reminder",
       "note": "Up to {{limit}} reminders cycle after brushing until you select Done or Edit reminders. These are not scheduled notifications.",

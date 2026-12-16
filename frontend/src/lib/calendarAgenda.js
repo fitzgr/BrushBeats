@@ -1,3 +1,5 @@
+import { isEveningAt, normalizeEveningStart } from "./routineReminder.js";
+
 export const CALENDAR_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CALENDAR_CLIENT_ID?.trim();
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 
@@ -49,14 +51,26 @@ function localDateKey(date) {
     .map(value => String(value).padStart(2, "0")).join("-");
 }
 
-export function getAgendaWindows(preferences, now) {
+export function getAgendaOptions(eveningStart, locale) {
+  const [hour, minute] = normalizeEveningStart(eveningStart).split(":").map(Number);
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" })
+    .format(new Date(2000, 0, 1, hour, minute));
+  return [
+    ["morning", "Morning before noon · Today"],
+    ["eveningToday", "Evening from " + time + " · Rest of today"],
+    ["eveningTomorrow", "Evening from " + time + " · Tomorrow"]
+  ];
+}
+
+export function getAgendaWindows(preferences, now, eveningStart) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const dayAfter = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
-  if (now.getHours() < 12 && preferences?.morning) {
+  const evening = isEveningAt(now, eveningStart);
+  if (!evening && now.getHours() < 12 && preferences?.morning) {
     return [{ label: "Today", start: today, end: tomorrow, includeAllDay: true }];
   }
-  if (now.getHours() < 18) return [];
+  if (!evening) return [];
   return [
     ...(preferences?.eveningToday ? [{ label: "Rest of today", start: now, end: tomorrow, includeAllDay: false }] : []),
     ...(preferences?.eveningTomorrow ? [{ label: "Tomorrow", start: tomorrow, end: dayAfter, includeAllDay: true }] : [])

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders, getRoutineReminderEntries, normalizeReminderDisplaySeconds, REMINDER_DISPLAY_MARKS } from "./routineReminder.js";
+import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders, getRoutineReminderEntries, normalizeReminderDisplaySeconds, REMINDER_DISPLAY_MARKS, resolveEveningStart } from "./routineReminder.js";
 
 const at = (hour, minute) => new Date(2026, 11, 3, hour, minute);
 const settings = { enabled: true, message: "  My reminder  " };
@@ -66,4 +66,18 @@ test("eligible reminders preserve original slot numbers through ten", () => {
   const reminders = Array.from({length:11}, (_, index) => ({enabled: index === 5 || index === 9 || index === 10, message: String(index+1)}));
   assert.deepEqual(getRoutineReminderEntries(reminders,"brush",at(18,0)), [{message:"6",reminderNumber:6},{message:"10",reminderNumber:10}]);
   assert.deepEqual(getRoutineReminderEntries(reminders,"floss",at(18,0)), []);
+});
+
+test("shared cutoff overrides legacy per-reminder times and keeps original order", () => {
+  const reminders = [
+    { ...settings, message: "First", frequency: "evening", eveningStart: "17:00" },
+    { ...settings, message: "Second", frequency: "evening", eveningStart: "21:00" },
+    { ...settings, message: "Every time" }
+  ];
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(19, 14), "19:15"), ["Every time"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(19, 15), "19:15"), ["First", "Second", "Every time"]);
+  assert.equal(resolveEveningStart(undefined, reminders), "17:00");
+  assert.equal(resolveEveningStart(undefined, [{ ...reminders[0], enabled: false }, reminders[1]]), "21:00");
+  assert.equal(resolveEveningStart("19:15", reminders), "19:15");
+  assert.equal(resolveEveningStart("invalid", []), "18:00");
 });

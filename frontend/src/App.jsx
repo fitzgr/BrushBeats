@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
 import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows } from "./lib/calendarAgenda";
-import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds } from "./lib/routineReminder";
+import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, resolveEveningStart } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
 import { BRUSH_START_SEQUENCE, nextRotatingStart } from "./lib/rotatingStart";
@@ -389,6 +389,7 @@ function App() {
   const [householdProfile, setHouseholdProfile] = useState(null);
   const [activeHouseholdUser, setActiveHouseholdUser] = useState(null);
   const reminderStorageKey = `brushbeats:routine-reminder:v1:${import.meta.env.BASE_URL}`;
+  const reminderEveningStorageKey = `brushbeats:reminder-evening:v1:${import.meta.env.BASE_URL}`;
   const reminderSpeedStorageKey = `brushbeats:reminder-speed:v1:${import.meta.env.BASE_URL}`;
   const reminderSpeechStorageKey = `brushbeats:reminder-speech:v1:${import.meta.env.BASE_URL}`;
   const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
@@ -433,6 +434,25 @@ function App() {
       return {};
     }
   });
+  const [reminderEveningStarts, setReminderEveningStarts] = useState(() => {
+    let saved = {};
+    if (storageConsent === "granted") {
+      try {
+        const stored = JSON.parse(window.localStorage.getItem(reminderEveningStorageKey) || "{}");
+        if (stored && typeof stored === "object" && !Array.isArray(stored)) saved = stored;
+      } catch { /* in-memory fallback */ }
+    }
+    return Object.fromEntries([...new Set([...Object.keys(routineReminders), ...Object.keys(saved)])]
+      .map(key => [key, resolveEveningStart(saved[key], routineReminders[key])]));
+  });
+  const reminderEveningStart = normalizeEveningStart(reminderEveningStarts[reminderProfileKey]);
+  function changeReminderEveningStart(value) {
+    setReminderEveningStarts(current => ({ ...current, [reminderProfileKey]: normalizeEveningStart(value) }));
+  }
+  useEffect(() => {
+    if (storageConsent !== "granted") return;
+    try { window.localStorage.setItem(reminderEveningStorageKey, JSON.stringify(reminderEveningStarts)); } catch { /* in-memory fallback */ }
+  }, [reminderEveningStarts, reminderEveningStorageKey, storageConsent]);
   const [reminderSpeeds, setReminderSpeeds] = useState(() => {
     if (storageConsent !== "granted") return {};
     try {
@@ -1299,12 +1319,14 @@ function App() {
     const nextStatus = setStorageConsent(false);
     setStorageConsentState(nextStatus);
     setRoutineReminders({});
+    setReminderEveningStarts({});
     setReminderSpeechPreferences({});
     setCalendarPreferences({});
     setCalendarAccess({});
     setCompletedReminder(null);
     try {
       window.localStorage.removeItem(reminderStorageKey);
+      window.localStorage.removeItem(reminderEveningStorageKey);
       window.localStorage.removeItem(reminderSpeechStorageKey);
       window.localStorage.removeItem(calendarPreferencesKey);
     } catch {
@@ -2120,9 +2142,9 @@ function App() {
       trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
       if (advanceAfterGuideCompletion(activity)) return;
       const completedAt = new Date();
-      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, completedAt);
+      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, completedAt, reminderEveningStart);
       const agendaWindows = calendarEnabled && CALENDAR_CLIENT_ID && activity === "brush"
-        ? getAgendaWindows(calendarPreferences[reminderProfileKey], completedAt) : [];
+        ? getAgendaWindows(calendarPreferences[reminderProfileKey], completedAt, reminderEveningStart) : [];
       setCalendarDismissed(false);
       if (reminderEntries.length) {
         trackEvent("routine_reminders_shown", { shown_count: reminderEntries.length });
@@ -2138,7 +2160,7 @@ function App() {
       });
       setBrushingPhase("complete");
     }
-  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder, calendarEnabled, calendarPreferences]);
+  }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder, calendarEnabled, calendarPreferences, reminderEveningStart]);
 
   function selectMetronome(reason) {
     metronomeReasonRef.current = reason;
@@ -3308,6 +3330,8 @@ function App() {
             routineReminderSettings={
               <RoutineReminderSettings
                 settings={normalizeRoutineReminders(routineReminder)}
+                eveningStart={reminderEveningStart}
+                onEveningStartChange={changeReminderEveningStart}
                 displaySeconds={reminderDisplaySeconds}
                 onDisplaySecondsChange={changeReminderDisplaySeconds}
                 speechEnabled={reminderSpeechEnabled}
@@ -3321,6 +3345,7 @@ function App() {
                     key={reminderProfileKey}
                     speak={reminderSpeechEnabled && !workflowPreferences.brush.offlineModeEnabled}
                     displaySeconds={reminderDisplaySeconds}
+                    eveningStart={reminderEveningStart}
                     preferences={calendarPreferences[reminderProfileKey]}
                     authorization={calendarAuthorization}
                     onChange={saveCalendarPreferences}

@@ -417,6 +417,7 @@
       "evening": "Yalnızca akşamları",
       "morningEnd": "Sabah bitiş saati",
       "cutoff": "Akşam başlangıç saati",
+      "sharedEveningHint": "Tüm akşam hatırlatıcıları ve Google Takvim akşam gündemi için geçerlidir.",
       "remove": "Hatırlatıcıyı kaldır",
       "add": "Hatırlatıcı ekle",
       "note": "Fırçalamadan sonra en fazla {{limit}} hatırlatıcı, Bitti veya Hatırlatıcıları düzenle seçilene kadar sırayla gösterilir. Bunlar zamanlanmış bildirimler değildir.",

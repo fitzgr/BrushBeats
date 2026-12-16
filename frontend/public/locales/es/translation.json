@@ -417,6 +417,7 @@
       "evening": "Solo por la tarde o noche",
       "morningEnd": "La mañana termina a las",
       "cutoff": "La tarde comienza a las",
+      "sharedEveningHint": "Se aplica a todos los recordatorios de la tarde y a la agenda de la tarde de Google Calendar.",
       "remove": "Eliminar recordatorio",
       "add": "Añadir recordatorio",
       "note": "Se muestran hasta {{limit}} recordatorios de forma cíclica después del cepillado hasta que selecciones Listo o Editar recordatorios. No son notificaciones programadas.",

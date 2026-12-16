@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_ROUTINE_REMINDER, MAX_REMINDER_LENGTH, MAX_ROUTINE_REMINDERS, MIN_REMINDER_DISPLAY_SECONDS, MAX_REMINDER_DISPLAY_SECONDS, DEFAULT_REMINDER_DISPLAY_SECONDS, REMINDER_DISPLAY_MARKS } from "../lib/routineReminder";
 import { trackRoutineReminderEvent } from "../lib/routineReminderAnalytics";
 
-export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange, speechEnabled = false, speechSupported = false, onSpeechEnabledChange, calendarSettings }) {
+export default function RoutineReminderSettings({ settings, onChange, startOpen, storageEnabled, displaySeconds = DEFAULT_REMINDER_DISPLAY_SECONDS, onDisplaySecondsChange, speechEnabled = false, speechSupported = false, onSpeechEnabledChange, eveningStart, onEveningStartChange, calendarSettings }) {
   const { t } = useTranslation();
   const summaryRef = useRef(null);
   const [feedback, setFeedback] = useState({});
@@ -123,6 +123,11 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
           </div>
           <small>{speechEnabled && speechSupported ? "After each reminder finishes speaking, wait this long before speaking the next unfinished reminder (or repeating the last one)." : "Each visual-only reminder stays visible for this long before the next one appears."}</small>
         </div>
+        <label style={{ display: "flex", alignItems: "center", gap: ".6rem", flexWrap: "wrap" }}>
+          <span>{t("settings.routineReminder.cutoff", { defaultValue: "Evening starts at" })}</span>
+          <input type="time" value={eveningStart} onChange={event => { if (event.target.value) onEveningStartChange(event.target.value); }} />
+        </label>
+        <small>{t("settings.routineReminder.sharedEveningHint", { defaultValue: "Applies to all evening reminders and the evening Google Calendar agenda." })}</small>
         {settings.length > 1 && <small>{t("settings.routineReminder.reorderHint", { defaultValue: "Drag a reminder by its handle or use the up and down buttons to change its order." })}</small>}
         <span role="status" aria-live="polite" style={{ fontSize: ".85rem" }}>{orderFeedback}</span>
         {settings.map((savedReminder, index) => { const reminder = draftFor(index); return (
@@ -176,12 +181,6 @@ export default function RoutineReminderSettings({ settings, onChange, startOpen,
               <label>
                 <span>{t("settings.routineReminder.morningEnd", { defaultValue: "Morning ends at" })}</span>
                 <input type="time" disabled={!reminder.enabled} value={reminder.morningEnd} onChange={(event) => edit(index, { morningEnd: event.target.value })} />
-              </label>
-            )}
-            {reminder.frequency === "evening" && (
-              <label>
-                <span>{t("settings.routineReminder.cutoff", { defaultValue: "Evening starts at" })}</span>
-                <input type="time" disabled={!reminder.enabled} value={reminder.eveningStart} onChange={(event) => edit(index, { eveningStart: event.target.value })} />
               </label>
             )}
             {!reminder.enabled && <p className="form-note">Reminder off — your message and timing are kept.</p>}

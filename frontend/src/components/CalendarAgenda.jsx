@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, loadCalendarIdentity } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, fetchAgenda, advanceAgenda, getAgendaWindows, getAgendaOptions, loadCalendarIdentity } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect }) {
   const [oauth, setOauth] = useState(null);
@@ -38,13 +38,7 @@ function CalendarConnect({ onConnect }) {
   );
 }
 
-const OPTIONS = [
-  ["morning", "Morning before noon · Today"],
-  ["eveningToday", "Evening from 6 p.m. · Rest of today"],
-  ["eveningTomorrow", "Evening from 6 p.m. · Tomorrow"]
-];
-
-export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, displaySeconds }) {
+export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, displaySeconds, eveningStart }) {
   const [preview, setPreview] = useState(null);
   const privacy = useRef(null);
   const [open, setOpen] = useState(false);
@@ -70,7 +64,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           <p><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></p>
           <form method="dialog"><button className="action-btn">Close</button></form>
         </dialog>
-        {OPTIONS.map(([key, label]) => (
+        {getAgendaOptions(eveningStart).map(([key, label]) => (
           <label key={key}>
             <input type="checkbox" checked={preferences?.[key] === true} onChange={event => onChange({ ...preferences, [key]: event.target.checked })} />
             {" "}{label}
