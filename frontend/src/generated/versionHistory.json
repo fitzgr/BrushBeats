@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-739a9261ec19813d6ff5595893a83220b2a555d9",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "739a9261ec19813d6ff5595893a83220b2a555d9",
+    "shortSha": "739a926",
+    "timestamp": "2026-12-16T18:15:57-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Route calendar auth through existing Dev Worker and retry token renewal",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-a35ad6476d843c26b09eb7148db7154a24ffeba1",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "a35ad6476d843c26b09eb7148db7154a24ffeba1",
+    "shortSha": "a35ad64",
+    "timestamp": "2026-12-16T18:13:57-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for persistent calendar connection",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-d874d44c64afd05cfa5f309261f2e9db34c0f01f",
     "kind": "commit",
     "source": "git-history",
