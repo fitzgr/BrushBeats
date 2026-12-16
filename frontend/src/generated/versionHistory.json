@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-9806b56adedc3042da1ac85acc57c92fed2afa67",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "9806b56adedc3042da1ac85acc57c92fed2afa67",
+    "shortSha": "9806b56",
+    "timestamp": "2026-12-16T12:07:49-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Why I added Google Calendar to BrushBeats reminders",
+    "body": "Developer note: While brushing my teeth in the morning, I often think about what I’ve committed to that day and when I need to be there. That’s what got me thinking about time management as I worked on BrushBeats reminders. My calendar is already a list of reminders. Why not hear the time and title of each event as I finish brushing? In the evening, that same routine gives me a chance to look ahead to tomorrow.",
+    "tags": []
+  },
+  {
+    "id": "commit-517db085176c47bacc4c06b18a1a033bcd6f6682",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "517db085176c47bacc4c06b18a1a033bcd6f6682",
+    "shortSha": "517db08",
+    "timestamp": "2026-12-16T12:04:57-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for calendar previews",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-213c1b671d2063c572e9857050625751e4d51790",
     "kind": "commit",
     "source": "git-history",
