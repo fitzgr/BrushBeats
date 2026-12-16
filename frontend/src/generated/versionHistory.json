@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-19b6a89586055ba393178d0445d527197658975a",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "19b6a89586055ba393178d0445d527197658975a",
+    "shortSha": "19b6a89",
+    "timestamp": "2026-12-16T12:58:01-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Loop calendar reminders until each event is dismissed or the agenda is closed",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-dbc6a8a5163f71b5bd6dd14db58fc8122ebdc477",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "dbc6a8a5163f71b5bd6dd14db58fc8122ebdc477",
+    "shortSha": "dbc6a8a",
+    "timestamp": "2026-12-16T12:55:09-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for connection labels",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-c6dfdb6668d2d2ff097f411d6f77ed0b440444ca",
     "kind": "commit",
     "source": "git-history",
