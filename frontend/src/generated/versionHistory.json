@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-c6dfdb6668d2d2ff097f411d6f77ed0b440444ca",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "c6dfdb6668d2d2ff097f411d6f77ed0b440444ca",
+    "shortSha": "c6dfdb6",
+    "timestamp": "2026-12-16T12:55:07-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Name BrushBeats and explain the scope of disconnect before the user taps",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-c503c86838c433c93b6ef3bb30f7a10c7af006b7",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "c503c86838c433c93b6ef3bb30f7a10c7af006b7",
+    "shortSha": "c503c86",
+    "timestamp": "2026-12-16T12:54:13-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for calendar privacy guidance",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-40ca4db6ed4401618a9db1a9688a088cd88cedef",
     "kind": "commit",
     "source": "git-history",
