@@ -56,10 +56,16 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
         <button type="button" className="action-btn secondary" onClick={() => privacy.current.showModal()}>How calendar privacy works</button>
         <dialog ref={privacy} aria-label="How calendar privacy works" className="brain-challenge-modal" style={{ maxHeight: "85vh", overflowY: "auto" }}>
           <h3>How calendar privacy works</h3>
-          <p><strong>Your device ↔ Google Calendar</strong></p>
-          <p>BrushBeats' website runs on your device. Your browser asks Google Calendar directly for your agenda. The event times and titles stay in temporary memory on your device, outside BrushBeats servers, analytics, and saved reminders.</p>
-          <p>Google grants read-only access to events on calendars you own. BrushBeats uses your main calendar for the selected agenda. Your device reads it aloud only if its default voice runs on the device. Otherwise, the agenda appears on screen.</p>
-          <p>Google may ask you to reconnect when access expires. You can remove Google’s permission anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
+          <p><strong>Disconnecting affects BrushBeats only.</strong> You stay signed in to Google on your phone. Your events, calendar sync and other calendar apps keep working.</p>
+          {!CALENDAR_CLIENT_ID && <p>Google sign-in is awaiting DEV setup. The sample agenda uses fictional events.</p>}
+          <p><strong>Session only (default).</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnect on this device clears it from BrushBeats in this tab.</p>
+          <p>Google grants read-only access to events on calendars you own. Your browser gets times and titles directly from your main Google Calendar. BrushBeats keeps them out of its servers, analytics and saved reminders. Spoken agendas use an on-device voice. Otherwise, events appear on screen.</p>
+          <p><strong>Planned option: Stay connected on this device.</strong> If you opt in, BrushBeats would store an encrypted credential on its server that allows it to renew read access. Your agenda would still go directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
+          <ul>
+            <li><strong>Forget this device</strong> would remove this browser’s BrushBeats connection and its saved credential.</li>
+            <li><strong>Disconnect everywhere</strong> would remove saved credentials and revoke this Google account’s permissions for BrushBeats across devices. This could also affect other BrushBeats features that use the same Google authorization.</li>
+          </ul>
+          <p>You can revoke BrushBeats access anytime in your <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Google Account</a>.</p>
           <form method="dialog"><button className="action-btn">Close</button></form>
         </dialog>
         {OPTIONS.map(([key, label]) => (
