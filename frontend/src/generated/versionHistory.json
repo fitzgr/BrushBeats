@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-14f966af6b3ef1b3e73a98b6acf586e3456eda35",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "14f966af6b3ef1b3e73a98b6acf586e3456eda35",
+    "shortSha": "14f966a",
+    "timestamp": "2026-12-17T06:34:47-05:00",
+    "date": "2026-12-17",
+    "author": "Grant Fitz",
+    "subject": "Speak calendar introductions once per reminder session",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-ce8e54e6f5597126a4063183cca92dcf3c42920d",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "ce8e54e6f5597126a4063183cca92dcf3c42920d",
+    "shortSha": "ce8e54e",
+    "timestamp": "2026-12-16T18:16:12-05:00",
+    "date": "2026-12-16",
+    "author": "Grant Fitz",
+    "subject": "Refresh Dev history for calendar routing fix",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-739a9261ec19813d6ff5595893a83220b2a555d9",
     "kind": "commit",
     "source": "git-history",
