@@ -189,18 +189,21 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
   const localized = entry ? localizeCalendarEntry(entry, language, t) : null;
   const eventText = localized?.text;
   const eventLabel = localized?.label;
-  const heading = calendarAgendaHeading(entries, index, eventLabel, t);
+  // One set for each agenda instance (a new brushing routine or preview).
+  const introducedLabels = useRef(new Set());
 
   useEffect(() => {
     if (!entry) return;
+    const heading = calendarAgendaHeading(entries, index, eventLabel, t, introducedLabels.current);
     return startAgendaEntryPlayback({
       entry: { ...entry, text: eventText }, heading, speak: readingEnabled, voice,
       synthesis: window.speechSynthesis,
       Utterance: window.SpeechSynthesisUtterance,
       displaySeconds,
+      onHeadingSpoken: () => introducedLabels.current.add(entry.label),
       onAdvance: () => setResult(current => current === result ? advanceAgenda(current, "next", sample ? undefined : new Date()) : current)
     });
-  }, [entry, eventText, heading, result, readingEnabled, voice, displaySeconds, sample]);
+  }, [entry, entries, index, eventText, eventLabel, t, result, readingEnabled, voice, displaySeconds, sample]);
 
   return (
     <div className="brain-challenge-backdrop" role="presentation">

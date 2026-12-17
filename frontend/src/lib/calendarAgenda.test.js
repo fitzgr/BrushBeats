@@ -120,10 +120,11 @@ function playbackFixture(speak, entry = { text: "7:30 PM, Team meeting" }, voice
   const spoken = [];
   let advanced = 0;
   let cancelled = 0;
+  let headingsSpoken = 0;
   const synthesis = { speak(utterance) { spoken.push(utterance); }, cancel() { cancelled++; } };
   class Utterance { constructor(text) { this.text = text; } }
-  const stop = startAgendaEntryPlayback({ entry, heading: "Tomorrow. ", speak, voice, synthesis, Utterance, displaySeconds: 3, onAdvance: () => advanced++, timers });
-  return { pending, spoken, stop, get advanced() { return advanced; }, get cancelled() { return cancelled; }, run(delay) {
+  const stop = startAgendaEntryPlayback({ entry, heading: "Tomorrow. ", speak, voice, synthesis, Utterance, displaySeconds: 3, onAdvance: () => advanced++, onHeadingSpoken: () => headingsSpoken++, timers });
+  return { pending, spoken, stop, get advanced() { return advanced; }, get cancelled() { return cancelled; }, get headingsSpoken() { return headingsSpoken; }, run(delay) {
     const [id, task] = [...pending].find(([, item]) => item.delay === delay);
     pending.delete(id);
     task.callback();
@@ -213,6 +214,49 @@ test("live preview begins now and rotation drops elapsed timed events", async ()
   assert.deepEqual(pruned.entries, [future, tomorrow]);
   assert.equal(pruned.index, 0);
   const translate = (key, options) => options.defaultValue;
-  assert.equal(calendarAgendaHeading(pruned.entries, 1, "Tomorrow", translate), "And for tomorrow. ");
-  assert.equal(calendarAgendaHeading([tomorrow], 0, "Tomorrow", translate), "Here are tomorrow’s events. ");
+  assert.equal(calendarAgendaHeading(pruned.entries, 1, "Tomorrow", translate, new Set(["Rest of today"])), "And for tomorrow. ");
+  assert.equal(calendarAgendaHeading([tomorrow], 0, "Tomorrow", translate, new Set()), "Here are tomorrow’s events. ");
+});
+
+test("agenda introductions are spoken once per section per reminder session, including wraparound", async () => {
+  const { calendarAgendaHeading } = await import("./calendarAgenda.js");
+  const entries = [
+    { label: "Rest of today" }, { label: "Rest of today" },
+    { label: "Tomorrow" }, { label: "Tomorrow" }
+  ];
+  const translate = (key, options) => options.defaultValue;
+  const play = (index, introduced) => {
+    const entry = entries[index];
+    const heading = calendarAgendaHeading(entries, index, entry.label, translate, introduced);
+    if (heading) introduced.add(entry.label);
+    return heading;
+  };
+  for (let session = 0; session < 2; session++) {
+    const introduced = new Set();
+    assert.deepEqual([0, 1, 2, 3, 0, 1, 2, 3].map(index => play(index, introduced)),
+      ["Rest of today. ", "", "And for tomorrow. ", "", "", "", "", ""]);
+    assert.equal(play(0, introduced), "");
+    assert.equal(play(2, introduced), "");
+  }
+  const startedSilently = new Set();
+  assert.equal(play(1, startedSilently), "Rest of today. ");
+  assert.equal(play(3, startedSilently), "And for tomorrow. ");
+});
+
+test("an introduction is recorded only when local speech actually begins", () => {
+  const silent = playbackFixture(false);
+  assert.equal(silent.headingsSpoken, 0);
+  silent.stop();
+  const spoken = playbackFixture(true);
+  assert.equal(spoken.headingsSpoken, 0);
+  spoken.spoken[0].onstart();
+  assert.equal(spoken.headingsSpoken, 1);
+  spoken.spoken[0].onend();
+  assert.equal(spoken.headingsSpoken, 1);
+  spoken.stop();
+  const cancelled = playbackFixture(true);
+  const start = cancelled.spoken[0].onstart;
+  cancelled.stop();
+  start();
+  assert.equal(cancelled.headingsSpoken, 0);
 });

@@ -213,18 +213,18 @@ export function localizeCalendarEntry(entry, language, translate) {
   return { label, text: time + ", " + title };
 }
 
-export function calendarAgendaHeading(entries, index, translatedLabel, translate) {
+export function calendarAgendaHeading(entries, index, translatedLabel, translate, introducedLabels) {
   const entry = entries?.[index];
-  if (!entry || (index !== 0 && entries[index - 1].label === entry.label)) return "";
+  if (!entry || introducedLabels.has(entry.label)) return "";
   if (entry.label === "Tomorrow" && !entry.empty) {
-    return translate("calendarAgenda." + (index === 0 ? "tomorrowIntro" : "tomorrowTransition"), {
-      defaultValue: index === 0 ? "Here are tomorrow’s events." : "And for tomorrow."
+    return translate("calendarAgenda." + (introducedLabels.size === 0 ? "tomorrowIntro" : "tomorrowTransition"), {
+      defaultValue: introducedLabels.size === 0 ? "Here are tomorrow’s events." : "And for tomorrow."
     }) + " ";
   }
   return translatedLabel + ". ";
 }
 
-export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, synthesis, Utterance, displaySeconds, onAdvance, timers = globalThis }) {
+export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, synthesis, Utterance, displaySeconds, onAdvance, onHeadingSpoken, timers = globalThis }) {
   let timeout;
   let watchdog;
   let utterance;
@@ -241,7 +241,15 @@ export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, sy
       utterance = new Utterance(heading + entry.text);
       utterance.voice = voice;
       utterance.lang = voice.lang;
-      utterance.onend = advance;
+      let headingSpoken = false;
+      const markHeadingSpoken = () => {
+        if (!cancelled && !headingSpoken && heading) {
+          headingSpoken = true;
+          onHeadingSpoken?.();
+        }
+      };
+      utterance.onstart = markHeadingSpoken;
+      utterance.onend = () => { markHeadingSpoken(); advance(); };
       utterance.onerror = advance;
       watchdog = timers.setTimeout(() => {
         advance();
@@ -259,6 +267,7 @@ export function startAgendaEntryPlayback({ entry, heading = "", speak, voice, sy
     timers.clearTimeout(timeout);
     timers.clearTimeout(watchdog);
     if (utterance) {
+      utterance.onstart = null;
       utterance.onend = null;
       utterance.onerror = null;
       if (!finished) synthesis.cancel();
