@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-15ae5aa03f9a53b87cc98ef3a577cd1365f72891",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "15ae5aa03f9a53b87cc98ef3a577cd1365f72891",
+    "shortSha": "15ae5aa",
+    "timestamp": "2026-12-19T05:29:56Z",
+    "date": "2026-12-19",
+    "author": "Grant Fitz",
+    "subject": "Keep overnight routines in the evening until configurable morning start",
+    "body": "Add a profile-scoped 4 AM morning cutoff before the evening cutoff, apply it to reminder and calendar selection, and cover midnight and custom boundaries.",
+    "tags": []
+  },
+  {
+    "id": "commit-5b662e8e421c726b0f2d41e82fba4257b3d54609",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "5b662e8e421c726b0f2d41e82fba4257b3d54609",
+    "shortSha": "5b662e8",
+    "timestamp": "2026-12-17T11:35:12Z",
+    "date": "2026-12-17",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for calendar speech fix",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-14f966af6b3ef1b3e73a98b6acf586e3456eda35",
     "kind": "commit",
     "source": "git-history",
