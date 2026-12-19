@@ -55,7 +55,7 @@ function CalendarConnect({ onConnect, profile, storageEnabled }) {
   );
 }
 
-export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, onSpeakChange, silentMode, displaySeconds, eveningStart, profile, storageEnabled }) {
+export function CalendarAgendaSettings({ preferences, onChange, authorization, onConnect, onDisconnect, speak, onSpeakChange, silentMode, displaySeconds, eveningStart, morningStart, profile, storageEnabled }) {
   const [preview, setPreview] = useState(null);
   const privacy = useRef(null);
   const [open, setOpen] = useState(false);
@@ -81,7 +81,7 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           <p><a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></p>
           <form method="dialog"><button className="action-btn">Close</button></form>
         </dialog>
-        {getAgendaOptions(eveningStart).map(([key, label]) => (
+        {getAgendaOptions(eveningStart, undefined, morningStart).map(([key, label]) => (
           <label key={key}>
             <input type="checkbox" checked={preferences?.[key] === true} onChange={event => onChange({ ...preferences, [key]: event.target.checked })} />
             {" "}{label}

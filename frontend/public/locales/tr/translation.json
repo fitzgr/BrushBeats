@@ -432,6 +432,8 @@
       "morning": "Yalnızca sabahları",
       "evening": "Yalnızca akşamları",
       "morningEnd": "Sabah bitiş saati",
+      "morningStart": "Sabah başlangıç saati",
+      "sharedRoutineTimeHint": "Saat ayarlı tüm hatırlatıcılar ve Google Takvim gündemi için geçerlidir. Akşam, gece yarısından sonra sabah başlayana kadar devam eder.",
       "cutoff": "Akşam başlangıç saati",
       "sharedEveningHint": "Tüm akşam hatırlatıcıları ve Google Takvim akşam gündemi için geçerlidir.",
       "remove": "Hatırlatıcıyı kaldır",

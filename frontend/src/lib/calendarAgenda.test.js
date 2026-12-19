@@ -16,6 +16,19 @@ test("morning and evening select the right time windows in order", () => {
   assert.deepEqual(labels(18), ["Rest of today", "Tomorrow"]);
 });
 
+test("overnight evening agenda uses the upcoming waking day and switches at morning start", () => {
+  const preferences = { morning: true, eveningToday: true, eveningTomorrow: true };
+  const at = (hour, minute) => new Date(2026, 11, 19, hour, minute);
+  const windows = getAgendaWindows(preferences, at(0, 25));
+  assert.deepEqual(windows.map(window => window.label), ["Today"]);
+  assert.equal(windows[0].start.getTime(), at(0, 25).getTime());
+  assert.equal(windows[0].end.getTime(), new Date(2026, 11, 20).getTime());
+  assert.deepEqual(getAgendaWindows({ morning: true }, at(3, 59)), []);
+  assert.deepEqual(getAgendaWindows({ eveningToday: true }, at(3, 59)), []);
+  assert.deepEqual(getAgendaWindows({ morning: true }, at(4, 0)).map(window => window.label), ["Today"]);
+  assert.deepEqual(getAgendaWindows({ morning: true }, at(5, 29), "18:00", "05:30"), []);
+  assert.deepEqual(getAgendaWindows({ morning: true }, at(5, 30), "18:00", "05:30").map(window => window.label), ["Today"]);
+});
 test("calendar fetch goes directly to Google and returns only the agenda text", async context => {
   const now = new Date(2026, 11, 16, 18);
   const windows = getAgendaWindows({ eveningToday: true, eveningTomorrow: true }, now);

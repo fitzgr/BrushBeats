@@ -1,4 +1,4 @@
-import { isEveningAt, normalizeEveningStart } from "./routineReminder.js";
+import { isEveningAt, normalizeEveningStart, normalizeMorningStart } from "./routineReminder.js";
 
 export const CALENDAR_CLIENT_ID = import.meta.env?.VITE_GOOGLE_CALENDAR_CLIENT_ID?.trim();
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
@@ -80,23 +80,32 @@ function localDateKey(date) {
     .map(value => String(value).padStart(2, "0")).join("-");
 }
 
-export function getAgendaOptions(eveningStart, locale) {
+export function getAgendaOptions(eveningStart, locale, morningStart) {
   const [hour, minute] = normalizeEveningStart(eveningStart).split(":").map(Number);
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" })
     .format(new Date(2000, 0, 1, hour, minute));
+  const [morningHour, morningMinute] = normalizeMorningStart(morningStart).split(":").map(Number);
+  const morningTime = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(new Date(2000, 0, 1, morningHour, morningMinute));
   return [
-    ["morning", "Morning before noon · Today"],
+    ["morning", "Morning from " + morningTime + " before noon · Today"],
     ["eveningToday", "Evening from " + time + " · Rest of today"],
     ["eveningTomorrow", "Evening from " + time + " · Tomorrow"]
   ];
 }
 
-export function getAgendaWindows(preferences, now, eveningStart) {
+export function getAgendaWindows(preferences, now, eveningStart, morningStart) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
   const dayAfter = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
-  const evening = isEveningAt(now, eveningStart);
-  if (!evening && now.getHours() < 12 && preferences?.morning) {
+  const evening = isEveningAt(now, eveningStart, morningStart);
+  const currentTime = [now.getHours(), now.getMinutes()].map(value => String(value).padStart(2, "0")).join(":");
+  const morning = normalizeMorningStart(morningStart);
+  const eveningCutoff = normalizeEveningStart(eveningStart);
+  if (evening && eveningCutoff > morning && currentTime < morning) {
+    // The prior evening continues, but its next calendar day is now today.
+    return preferences?.eveningTomorrow ? [{ label: "Today", start: now, end: tomorrow, includeAllDay: true }] : [];
+  }
+  if (!evening && currentTime >= morning && now.getHours() < 12 && preferences?.morning) {
     return [{ label: "Today", start: today, end: tomorrow, includeAllDay: true }];
   }
   if (!evening) return [];

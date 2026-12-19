@@ -21,7 +21,9 @@ test("evening cutoff uses local completion time and does not trigger before cuto
   const evening = { ...settings, frequency: "evening", eveningStart: "19:30" };
   assert.equal(getRoutineReminderMessage(evening, "brush", at(19, 29)), "");
   assert.equal(getRoutineReminderMessage(evening, "brush", at(19, 30)), "My reminder");
-  assert.equal(getRoutineReminderMessage(evening, "brush", at(0, 30)), "");
+  assert.equal(getRoutineReminderMessage(evening, "brush", at(0, 30)), "My reminder");
+  assert.equal(getRoutineReminderMessage(evening, "brush", at(3, 59)), "My reminder");
+  assert.equal(getRoutineReminderMessage(evening, "brush", at(4, 0)), "");
   assert.equal(normalizeRoutineReminder({ eveningStart: "25:00" }).eveningStart, "18:00");
 });
 
@@ -43,6 +45,14 @@ test("morning cutoff and multiple matching reminders use local completion time",
   const many = Array.from({ length: 11 }, (_, i) => ({ enabled: true, message: String(i + 1) }));
   assert.equal(normalizeRoutineReminders(many).length, 10);
   assert.deepEqual(getRoutineReminderMessages(many, "brush", at(18, 0)), many.slice(0, 10).map(item => item.message));
+});
+test("shared morning start controls both morning and evening reminders", () => {
+  const reminders = [{ ...settings, message: "Morning", frequency: "morning" }, { ...settings, message: "Evening", frequency: "evening" }];
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(0, 25)), ["Evening"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(4, 0)), ["Morning"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(5, 29), "18:00", "05:30"), ["Evening"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(5, 30), "18:00", "05:30"), ["Morning"]);
+  assert.deepEqual(getRoutineReminderMessages(reminders, "brush", at(12, 0)), []);
 });
 test("legacy single reminders migrate without losing their settings", () => {
   const legacy = { enabled: true, message: "Night guard", frequency: "evening", eveningStart: "20:30" };

@@ -432,6 +432,8 @@
       "morning": "Solo por la mañana",
       "evening": "Solo por la tarde o noche",
       "morningEnd": "La mañana termina a las",
+      "morningStart": "La mañana comienza a las",
+      "sharedRoutineTimeHint": "Se aplica a todos los recordatorios con horario y a la agenda de Google Calendar. La noche continúa después de medianoche hasta que empieza la mañana.",
       "cutoff": "La tarde comienza a las",
       "sharedEveningHint": "Se aplica a todos los recordatorios de la tarde y a la agenda de la tarde de Google Calendar.",
       "remove": "Eliminar recordatorio",

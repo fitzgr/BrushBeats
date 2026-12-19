@@ -434,6 +434,8 @@
       "morning": "Mornings only",
       "evening": "Evenings only",
       "morningEnd": "Morning ends at",
+      "morningStart": "Morning starts at",
+      "sharedRoutineTimeHint": "Applies to all time-specific reminders and the Google Calendar agenda. Evening continues past midnight until morning starts.",
       "cutoff": "Evening starts at",
       "sharedEveningHint": "Applies to all evening reminders and the evening Google Calendar agenda.",
       "remove": "Remove reminder",
