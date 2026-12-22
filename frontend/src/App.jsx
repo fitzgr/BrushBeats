@@ -82,6 +82,13 @@ function deferComponent(load) {
   };
 }
 
+// Temporary development-only direct video pick; its actual BPM is not verified.
+const DEV_STORED_VIDEO = Object.freeze({
+  title: "BrushBeats test video",
+  artist: "YouTube",
+  youtubeVideoId: "VTBiSkf8pTI"
+});
+
 const DEFAULT_VALUES = { top: 16, bottom: 16 };
 const DEFAULT_BRUSH_DURATION_SECONDS = 120;
 const BRUSH_DURATION_OPTIONS = [90, 120, 150, 180];
@@ -395,6 +402,7 @@ function App() {
   const reminderSpeechStorageKey = `brushbeats:reminder-speech:v1:${import.meta.env.BASE_URL}`;
   const reminderProfileKey = activeHouseholdUser?.userId ? `profile:${activeHouseholdUser.userId}` : "guest";
   const calendarEnabled = calendarAgendaAvailable(window.location.hostname);
+  const showDevStoredVideo = import.meta.env.DEV || window.location.hostname === "dev.brushbeats.ca";
   const calendarPreferencesKey = "brushbeats:calendar-agenda:v1";
   const [calendarPreferences, setCalendarPreferences] = useState(() => {
     if (!calendarEnabled || storageConsent !== "granted") return {};
@@ -3454,10 +3462,22 @@ function App() {
 
       {workflowStep === "music" && (
         <section className={`layout-grid ${device.isMobile ? "mobile-mode" : "desktop-mode desktop-step-layout"}`}>
-          {storageConsent === "granted" && (lastSession?.song || favoriteSongs.length > 0) && (
+          {(showDevStoredVideo || (storageConsent === "granted" && (lastSession?.song || favoriteSongs.length > 0))) && (
             <section className="stored-picks-panel" aria-live="polite">
               <strong>{t("music.favorites.title")}</strong>
-              {lastSession?.song && (
+              {showDevStoredVideo && (
+                <div className="stored-pick-row">
+                  <span>{DEV_STORED_VIDEO.title}</span>
+                  <button
+                    type="button"
+                    className={`action-btn secondary${queuedStoredSongKey === toSongKey(DEV_STORED_VIDEO) ? " is-queued" : ""}`}
+                    onClick={() => handleQueueStoredSong(DEV_STORED_VIDEO, "favorites")}
+                  >
+                    {queuedStoredSongKey === toSongKey(DEV_STORED_VIDEO) ? t("common.buttons.queued") : t("common.buttons.queue")}
+                  </button>
+                </div>
+              )}
+              {storageConsent === "granted" && lastSession?.song && (
                 <div className="stored-pick-row">
                   <span>{t("music.favorites.lastSession", { title: lastSession.song.title, artist: lastSession.song.artist })}</span>
                   <button
@@ -3469,7 +3489,9 @@ function App() {
                   </button>
                 </div>
               )}
-              {favoriteSongs.slice(0, 8).map((song) => (
+              {storageConsent === "granted" && favoriteSongs
+                .filter((song) => !showDevStoredVideo || song.youtubeVideoId !== DEV_STORED_VIDEO.youtubeVideoId)
+                .slice(0, 8).map((song) => (
                 <div key={`${song.title}-${song.artist}`} className="stored-pick-row">
                   <span>{song.title} - {song.artist}</span>
                   <div className="stored-pick-actions">
