@@ -2778,6 +2778,14 @@ function App() {
     ? completedReminder.entries.map((entry, originalIndex) => ({ ...entry, originalIndex }))
       .filter(({ originalIndex }) => !completedReminderIndices.has(originalIndex))
     : [];
+  const calendarAgendaReady = calendarEnabled && !isFlossing && !reminderSettingsOpen && !calendarDismissed &&
+    brushingPhase === "complete" && completedReminder?.profileKey === reminderProfileKey &&
+    completedReminder.agendaWindows?.length > 0 && (reminderDismissed || completionReminders.length === 0);
+  useEffect(() => {
+    if (calendarAgendaReady && calendarSpeechEnabled && !offlineModeChecked) {
+      issuePlayerCommand("pause");
+    }
+  }, [calendarAgendaReady, calendarSpeechEnabled, offlineModeChecked]);
   const reminderShowing = brushingPhase === "complete" && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
   useEffect(() => {
     if (brushingPhase !== "complete" || reminderDismissed || !completionReminders.length) {
@@ -3691,9 +3699,7 @@ function App() {
       )}
 
       {renderReminderOverlay()}
-      {calendarEnabled && !isFlossing && !reminderSettingsOpen && !calendarDismissed &&
-        brushingPhase === "complete" && completedReminder?.profileKey === reminderProfileKey &&
-        completedReminder.agendaWindows?.length > 0 && (reminderDismissed || completionReminders.length === 0) && (
+      {calendarAgendaReady && (
           <CalendarAgenda
             windows={completedReminder.agendaWindows}
             authorization={calendarAuthorization}
