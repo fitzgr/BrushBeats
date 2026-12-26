@@ -560,6 +560,7 @@ function App() {
   const [completedReminder, setCompletedReminder] = useState(null);
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [reminderIndex, setReminderIndex] = useState(0);
+  const reminderSwipeStart = useRef(null);
   const [completedReminderIndices, setCompletedReminderIndices] = useState(() => new Set());
   const trackedReminderSlots = useRef({ completion: null, slots: new Set() });
   const [reminderReady, setReminderReady] = useState(false);
@@ -2872,6 +2873,31 @@ function App() {
     trackedReminderSlots.current.slots.add(activeReminderNumber);
     trackRoutineReminderEvent("routine_reminder_shown", routineReminder, { reminder_number: activeReminderNumber });
   }, [activeReminderNumber, completedReminder, routineReminder]);
+  function moveReminder(direction) {
+    const count = completionReminders.length;
+    if (count < 2) return;
+    // Keep the index non-negative for the existing modulo-based carousel.
+    // Changing the index also cancels the previous speech/timer and starts a new one.
+    setReminderIndex(previous => direction > 0 ? previous + 1 : previous > 0 ? previous - 1 : count - 1);
+  }
+  function handleReminderTouchStart(event) {
+    reminderSwipeStart.current = null;
+    if (completionReminders.length < 2 || event.touches.length !== 1 || event.target.closest?.("button")) return;
+    const touch = event.touches[0];
+    reminderSwipeStart.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
+  }
+  function handleReminderTouchEnd(event) {
+    const start = reminderSwipeStart.current;
+    reminderSwipeStart.current = null;
+    if (!start || event.touches.length !== 0) return;
+    const touch = Array.from(event.changedTouches).find(item => item.identifier === start.id);
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    // Ignore taps and predominantly vertical scrolling gestures.
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    moveReminder(dx < 0 ? 1 : -1);
+  }
   function markCurrentReminderComplete() {
     if (!completionReminders.length) return;
     const index = reminderIndex % completionReminders.length;
@@ -2891,11 +2917,24 @@ function App() {
     const index = reminderIndex % completionReminders.length;
     return (
       <div role="dialog" aria-modal="true" aria-label="After-routine reminders" style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(8,17,31,.88)",display:"flex",alignItems:"center",justifyContent:"center",padding:"1rem"}}>
-        <section style={{width:"100%",maxWidth:"34rem",background:"white",color:"#14243a",borderRadius:"1.25rem",padding:"2rem 1.5rem",textAlign:"center"}}>
+        <section
+          onTouchStart={handleReminderTouchStart}
+          onTouchEnd={handleReminderTouchEnd}
+          onTouchCancel={() => { reminderSwipeStart.current = null; }}
+          style={{width:"100%",maxWidth:"34rem",background:"white",color:"#14243a",borderRadius:"1.25rem",padding:"2rem 1.5rem",textAlign:"center",touchAction:"pan-y"}}
+        >
           <p><strong>Reminder {index + 1} of {completionReminders.length}</strong></p>
           <p aria-live="polite" style={{fontSize:"clamp(1.4rem,5vw,2rem)",lineHeight:1.4,fontWeight:700,overflowWrap:"anywhere",margin:"1.5rem 0"}}>{completionReminders[index].message}</p>
-          <div aria-hidden="true" style={{display:"flex",justifyContent:"center",gap:".5rem",marginBottom:"1.5rem"}}>
-            {completionReminders.map((_,i) => <span key={i} style={{width:9,height:9,borderRadius:"50%",background:i===index?"#1764c0":"#ccd4de"}} />)}
+          <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:".75rem",marginBottom:"1.5rem"}}>
+            {completionReminders.length > 1 && (
+              <button type="button" className="action-btn secondary" style={{minWidth:44,minHeight:44,padding:".35rem .6rem",flexShrink:0}} aria-label="Previous reminder" onClick={() => moveReminder(-1)}>‹</button>
+            )}
+            <div aria-hidden="true" style={{display:"flex",alignItems:"center",justifyContent:"center",flexWrap:"wrap",minWidth:0,gap:".5rem"}}>
+              {completionReminders.map((_,i) => <span key={i} style={{width:9,height:9,borderRadius:"50%",background:i===index?"#1764c0":"#ccd4de"}} />)}
+            </div>
+            {completionReminders.length > 1 && (
+              <button type="button" className="action-btn secondary" style={{minWidth:44,minHeight:44,padding:".35rem .6rem",flexShrink:0}} aria-label="Next reminder" onClick={() => moveReminder(1)}>›</button>
+            )}
           </div>
           <div style={{display:"flex",justifyContent:"center",gap:".75rem",flexWrap:"wrap"}}>
             <button type="button" className="action-btn" onClick={markCurrentReminderComplete}>Mark Complete</button>
