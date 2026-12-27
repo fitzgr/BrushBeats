@@ -2190,6 +2190,32 @@ function App() {
     });
   }
 
+  function launchAfterBrushingRoutine(activity = "brush", preview = false) {
+    const completedAt = new Date();
+    const reminderEntries = getRoutineReminderEntries(routineReminder, activity, completedAt, reminderEveningStart, reminderMorningStart);
+    const agendaWindows = calendarEnabled && CALENDAR_CLIENT_ID && activity === "brush"
+      ? getAgendaWindows(calendarPreferences[reminderProfileKey], completedAt, reminderEveningStart, reminderMorningStart) : [];
+    setCalendarDismissed(false);
+    if (!preview && reminderEntries.length) {
+      trackEvent("routine_reminders_shown", { shown_count: reminderEntries.length });
+    }
+    setReminderDismissed(false);
+    setReminderIndex(0);
+    setCompletedReminderIndices(new Set());
+    setReminderReady(false);
+    setCompletedReminder({
+      profileKey: reminderProfileKey,
+      entries: reminderEntries,
+      agendaWindows,
+      preview
+    });
+    if (preview) setReminderSettingsOpen(false);
+    if (preview && !reminderEntries.length && !agendaWindows.length) {
+      setCompletedReminder(null);
+      window.alert("No reminders or calendar agenda are configured for this time.");
+    }
+  }
+
   const advanceAfterGuideCompletion = useEffectEvent((activity) => {
     const nextStep = getNextGuideStepAfterCompletion(activity, workflowStep);
     if (!nextStep) return false;
@@ -2220,23 +2246,7 @@ function App() {
       const activity = sessionActivityRef.current;
       trackEvent(activity === "floss" ? "flossing_completed" : "brushing_completed");
       if (advanceAfterGuideCompletion(activity)) return;
-      const completedAt = new Date();
-      const reminderEntries = getRoutineReminderEntries(routineReminder, activity, completedAt, reminderEveningStart, reminderMorningStart);
-      const agendaWindows = calendarEnabled && CALENDAR_CLIENT_ID && activity === "brush"
-        ? getAgendaWindows(calendarPreferences[reminderProfileKey], completedAt, reminderEveningStart, reminderMorningStart) : [];
-      setCalendarDismissed(false);
-      if (reminderEntries.length) {
-        trackEvent("routine_reminders_shown", { shown_count: reminderEntries.length });
-      }
-      setReminderDismissed(false);
-      setReminderIndex(0);
-      setCompletedReminderIndices(new Set());
-      setReminderReady(false);
-      setCompletedReminder({
-        profileKey: reminderProfileKey,
-        entries: reminderEntries,
-        agendaWindows
-      });
+      launchAfterBrushingRoutine(activity);
       setBrushingPhase("complete");
     }
   }, [timer.running, brushingPhase, brushingMusicElapsedSeconds, sessionTotalSeconds, reminderProfileKey, routineReminder, calendarEnabled, calendarPreferences, reminderEveningStart, reminderMorningStart]);
@@ -2753,6 +2763,7 @@ function App() {
   function navigateWorkflowStep(nextStep) {
     if (nextStep === workflowStep) return;
     setVideoPicker(null);
+    if (completedReminder?.preview) setCompletedReminder(null);
     setShowFlossingHandoff(false);
     setReminderSettingsOpen(false);
     // Switching away from a guide stops the shared prototype session so a
@@ -2775,27 +2786,28 @@ function App() {
     setWorkflowStep(nextStep);
   }
 
+  const afterRoutineActive = brushingPhase === "complete" || (completedReminder?.preview === true && workflowStep === "teeth");
   const completionReminders = !isFlossing && completedReminder?.profileKey === reminderProfileKey
     ? completedReminder.entries.map((entry, originalIndex) => ({ ...entry, originalIndex }))
       .filter(({ originalIndex }) => !completedReminderIndices.has(originalIndex))
     : [];
   const calendarAgendaReady = calendarEnabled && !isFlossing && !reminderSettingsOpen && !calendarDismissed &&
-    brushingPhase === "complete" && completedReminder?.profileKey === reminderProfileKey &&
+    afterRoutineActive && completedReminder?.profileKey === reminderProfileKey &&
     completedReminder.agendaWindows?.length > 0 && (reminderDismissed || completionReminders.length === 0);
   useEffect(() => {
     if (calendarAgendaReady && calendarSpeechEnabled && !offlineModeChecked) {
       issuePlayerCommand("pause");
     }
   }, [calendarAgendaReady, calendarSpeechEnabled, offlineModeChecked]);
-  const reminderShowing = brushingPhase === "complete" && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
+  const reminderShowing = afterRoutineActive && reminderReady && !reminderDismissed && completionReminders.length > 0 && !reminderSettingsOpen;
   useEffect(() => {
-    if (brushingPhase !== "complete" || reminderDismissed || !completionReminders.length) {
+    if (!afterRoutineActive || reminderDismissed || !completionReminders.length) {
       setReminderReady(false);
       return undefined;
     }
     const timeout = window.setTimeout(() => setReminderReady(true), 1500);
     return () => window.clearTimeout(timeout);
-  }, [brushingPhase, completedReminder, reminderDismissed, reminderProfileKey]);
+  }, [afterRoutineActive, completedReminder, reminderDismissed, reminderProfileKey]);
   const activeReminder = reminderShowing ? completionReminders[reminderIndex % completionReminders.length] : null;
   const activeReminderNumber = activeReminder?.reminderNumber ?? null;
   const activeReminderMessage = activeReminder?.message ?? "";
@@ -2865,7 +2877,7 @@ function App() {
     };
   }, [reminderShowing, reminderIndex, activeReminderNumber, activeReminderMessage, completionReminders.length, reminderDisplaySeconds, reminderSpeechEnabled, reminderSpeechSupported, reminderSpeechLanguage, completedReminder]);
   useEffect(() => {
-    if (!activeReminderNumber || !completedReminder) return;
+    if (!activeReminderNumber || !completedReminder || completedReminder.preview) return;
     if (trackedReminderSlots.current.completion !== completedReminder) {
       trackedReminderSlots.current = { completion: completedReminder, slots: new Set() };
     }
@@ -2902,7 +2914,7 @@ function App() {
     if (!completionReminders.length) return;
     const index = reminderIndex % completionReminders.length;
     const { originalIndex, reminderNumber } = completionReminders[index];
-    trackRoutineReminderEvent("routine_reminder_completed", routineReminder, { reminder_number: reminderNumber });
+    if (!completedReminder?.preview) trackRoutineReminderEvent("routine_reminder_completed", routineReminder, { reminder_number: reminderNumber });
     setCompletedReminderIndices((previous) => new Set([...previous, originalIndex]));
     // Keep the same slot: the next outstanding reminder moves into it.
     // When the final reminder is completed, the overlay closes automatically.
@@ -3467,7 +3479,9 @@ function App() {
                 onChange={changeRoutineReminder}
                 startOpen={reminderSettingsOpen}
                 storageEnabled={storageConsent === "granted"}
-                calendarSettings={calendarEnabled && (
+                calendarSettings={<>
+                  <button type="button" style={{ background: "none", border: 0, padding: 0, textDecoration: "underline", color: "inherit", cursor: "pointer", textAlign: "left" }} onClick={() => launchAfterBrushingRoutine("brush", true)}>Preview after-brushing routine</button>
+                  {calendarEnabled && (
                   <CalendarAgendaSettings
                     key={reminderProfileKey}
                     speak={calendarSpeechEnabled}
@@ -3492,7 +3506,7 @@ function App() {
                       saveCalendarPreferences({});
                     }}
                   />
-                )}
+                )}</>}
               />
             }
             bpmData={bpmData}
@@ -3748,7 +3762,7 @@ function App() {
             onDone={() => setCalendarDismissed(true)}
             speak={calendarSpeechEnabled}
             onSpeakChange={changeCalendarSpeechEnabled}
-            silentMode={offlineModeChecked}
+            silentMode={completedReminder?.preview ? workflowPreferences.brush.offlineModeEnabled : offlineModeChecked}
             displaySeconds={reminderDisplaySeconds}
           />
         )}
