@@ -32,23 +32,37 @@ test("OAuth code, renew and forget keep refresh token encrypted and device/profi
       return { meta: { changes: 1 } };
     }
   }; } }; } };
+  let refreshError;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, "https://oauth2.googleapis.com/token");
     const body = options.body;
-    if (body.get("grant_type") === "refresh_token") assert.equal(body.get("refresh_token"), "private-refresh");
+    if (body.get("grant_type") === "refresh_token") {
+      assert.equal(body.get("refresh_token"), "private-refresh");
+      if (refreshError) return new Response(JSON.stringify({ error: refreshError }), { status: refreshError === "invalid_grant" ? 400 : 503 });
+    }
     return new Response(JSON.stringify({ scope, access_token: "temporary-access", refresh_token: "private-refresh", expires_in: 3600 }));
   });
   const connected = await request("connect", { profile: "guest", code: "example" });
   assert.equal(connected.status, 200);
   const cookie = connected.headers.get("set-cookie");
   assert.match(cookie, /HttpOnly; SameSite=Strict/);
+  assert.match(cookie, /Max-Age=15552000/);
   assert.equal((await connected.json()).refresh_token, undefined);
   assert.equal(rows.size, 1);
   assert.ok(![...rows.values()][0].includes("private-refresh"));
   const browserCookie = cookie.split(";")[0];
   assert.equal((await request("renew", { profile: "other" }, browserCookie)).status, 404);
   assert.equal((await request("renew", { profile: "guest" })).status, 404);
+  refreshError = "temporarily_unavailable";
+  assert.equal((await request("renew", { profile: "guest" }, browserCookie)).status, 503);
+  assert.equal(rows.size, 1);
+  refreshError = undefined;
   assert.equal((await request("renew", { profile: "guest" }, browserCookie)).status, 200);
+  refreshError = "invalid_grant";
+  assert.equal((await request("renew", { profile: "guest" }, browserCookie)).status, 401);
+  assert.equal(rows.size, 0);
+  refreshError = undefined;
+  assert.equal((await request("connect", { profile: "guest", code: "example" }, browserCookie)).status, 200);
   assert.equal((await request("forget", { profile: "guest" }, browserCookie)).status, 200);
   assert.equal((await request("renew", { profile: "guest" }, browserCookie)).status, 404);
 });

@@ -3,7 +3,8 @@
 const HOST = "dev.brushbeats.ca";
 const SCOPE = "https://www.googleapis.com/auth/calendar.events.owned.readonly";
 const COOKIE = "__Host-bb-calendar";
-const TTL = 60 * 60 * 24 * 30;
+// Match the longer-lived device connection to Google's refresh-token inactivity window.
+const TTL = 60 * 60 * 24 * 180;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
@@ -85,7 +86,8 @@ export async function onRequest({ request, env, params }) {
       const { ok, data } = await requestToken(env, { refresh_token: refresh, grant_type: "refresh_token" });
       if (!ok) {
         if (data.error === "invalid_grant") {
-          await env.CALENDAR_CONNECTIONS.prepare("DELETE FROM calendar_connections WHERE session_key = ?").bind(key).run();
+          const removed = await env.CALENDAR_CONNECTIONS.prepare("DELETE FROM calendar_connections WHERE session_key = ? AND encrypted = ?").bind(key, encrypted).run();
+          if (!removed.meta?.changes) return json({ error: "unavailable" }, 503);
           return json({ error: "reconnect" }, 401);
         }
         return json({ error: "unavailable" }, 503);
@@ -94,7 +96,9 @@ export async function onRequest({ request, env, params }) {
       const access = grant(data);
       const updated = await env.CALENDAR_CONNECTIONS.prepare("UPDATE calendar_connections SET encrypted = ?, expires_at = ? WHERE session_key = ? AND encrypted = ?")
         .bind(await encrypt(data.refresh_token || refresh, secret, key), Date.now() + TTL * 1000, key, encrypted).run();
-      if (!updated.meta?.changes) return json({ error: "not_connected" }, 404);
+      // Another tab or a disconnect may have updated the row. Let the browser retry;
+      // never mistake a concurrent update for a revoked Google grant.
+      if (!updated.meta?.changes) return json({ error: "unavailable" }, 503);
       return json(access, 200, cookieHeader(device));
     }
     return json({ error: "not_found" }, 404);

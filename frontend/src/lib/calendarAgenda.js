@@ -47,14 +47,77 @@ export function connectCalendar(oauth) {
 }
 
 // Only a short-lived access token reaches browser JS; the refresh token stays server-side.
-export async function calendarConnectionRequest(action, profile, extra = {}) {
+async function requestCalendarConnection(action, profile, extra = {}) {
   const response = await fetch("/api/calendar/" + action, {
     method: "POST", credentials: "same-origin", cache: "no-store",
     headers: { "Content-Type": "application/json", "X-Requested-With": "BrushBeats" },
     body: JSON.stringify({ profile, ...extra })
   });
-  if (!response.ok) return null;
-  return response.json();
+  return { ok: response.ok, status: response.status, data: await response.json() };
+}
+
+export async function calendarConnectionRequest(action, profile, extra = {}) {
+  const result = await requestCalendarConnection(action, profile, extra);
+  return result.ok ? result.data : null;
+}
+
+// Share refresh requests between app startup, the background timer and the agenda.
+const pendingRenewals = new Map();
+export function renewCalendarConnection(profile) {
+  if (pendingRenewals.has(profile)) return pendingRenewals.get(profile);
+  const pending = (async () => {
+    try {
+      const { ok, status, data } = await requestCalendarConnection("renew", profile);
+      if (ok && data?.token && data.persistent === true && data.expiresAt > Date.now()) {
+        return { grant: data };
+      }
+      if ((status === 404 && data?.error === "not_connected") ||
+          (status === 401 && data?.error === "reconnect")) return { reconnect: true };
+      return { unavailable: true };
+    } catch {
+      return { unavailable: true };
+    }
+  })().finally(() => pendingRenewals.delete(profile));
+  pendingRenewals.set(profile, pending);
+  return pending;
+}
+
+// Recover a saved connection before asking the user to sign in again. Retry a
+// rejected access token once; network/server errors are not a loss of consent.
+export async function fetchAgendaWithRenewal(windows, authorization, profile, storageEnabled, signal) {
+  let grant = authorization;
+  let renewed = false;
+  let renewalUnavailable = false;
+  let updatedGrant;
+  async function renew() {
+    renewed = true;
+    const next = await renewCalendarConnection(profile);
+    renewalUnavailable = next.unavailable === true;
+    if (next.grant) {
+      grant = next.grant;
+      updatedGrant = grant;
+    }
+    return next;
+  }
+  const valid = grant?.token && grant.expiresAt > Date.now();
+  if (storageEnabled && (!valid || (grant.persistent && grant.expiresAt <= Date.now() + 60000))) {
+    const next = await renew();
+    if (next.reconnect) return { result: { reconnect: true }, authorization: null };
+    if (next.unavailable && !valid) return { result: { unavailable: true } };
+  } else if (!valid) {
+    return { result: { reconnect: true } };
+  }
+  if (signal?.aborted) return { result: { unavailable: true } };
+  let result = await fetchAgenda(windows, grant, signal, new Date());
+  if (result.reconnect && storageEnabled && !renewed) {
+    const next = await renew();
+    if (next.reconnect) return { result: { reconnect: true }, authorization: null };
+    if (next.unavailable) return { result: { unavailable: true } };
+    if (signal?.aborted) return { result: { unavailable: true } };
+    result = await fetchAgenda(windows, grant, signal, new Date());
+  }
+  if (result.reconnect && renewalUnavailable) return { result: { unavailable: true } };
+  return { result, authorization: updatedGrant };
 }
 
 export function connectPersistentCalendar(oauth, profile) {
@@ -139,7 +202,7 @@ export async function fetchAgenda(windows, authorization, signal, now) {
         cache: "no-store",
         signal
       });
-      if (response.status === 401 || response.status === 403) return { reconnect: true };
+      if (response.status === 401) return { reconnect: true };
       if (!response.ok) throw new Error("Calendar unavailable");
       const { items = [], nextPageToken } = await response.json();
       for (const event of items) {

@@ -18,9 +18,9 @@ authorized redirect URI in the Google OAuth web client if required. Do not add
 additional scopes. Do not put the client secret in Git or a VITE_ variable.
 
 Redeploy develop after configuration. With browser storage consent granted, open
-Google Calendar agenda, check Stay connected on this device, connect, reload,
+Google Calendar agenda, leave Stay connected on this device checked, connect, reload,
 and verify the connection remains. Test disconnect, profile switching, denied
 consent and revoked Google access. Google's external Testing mode expires
 calendar refresh tokens after seven days. The database expires credentials
-after 30 days without renewal; expired records are removed on subsequent API calls.
+after 180 days without renewal; expired records are removed on subsequent API calls.
 The checkbox stays disabled if any backend configuration is missing.

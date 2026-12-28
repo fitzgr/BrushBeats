@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef
 import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
-import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey, calendarConnectionRequest } from "./lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey, calendarConnectionRequest, renewCalendarConnection } from "./lib/calendarAgenda";
 import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, normalizeMorningStart, resolveEveningStart } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
@@ -439,9 +439,10 @@ function App() {
   useEffect(() => {
     if (!persistentCalendarEnabled) return;
     let active = true;
-    calendarConnectionRequest("renew", reminderProfileKey).then(grant => {
-      if (active && grant?.token) setCalendarAccess(current => current[reminderProfileKey] ? current : ({ ...current, [reminderProfileKey]: grant }));
-    }).catch(() => {});
+    renewCalendarConnection(reminderProfileKey).then(({ grant }) => {
+      if (active && grant?.token) setCalendarAccess(current =>
+        current[reminderProfileKey] === undefined ? ({ ...current, [reminderProfileKey]: grant }) : current);
+    });
     return () => { active = false; };
   }, [persistentCalendarEnabled, reminderProfileKey]);
   useEffect(() => {
@@ -449,13 +450,15 @@ function App() {
     let active = true;
     let timeout;
     async function renew() {
-      const grant = await calendarConnectionRequest("renew", reminderProfileKey).catch(() => null);
+      const next = await renewCalendarConnection(reminderProfileKey);
       if (!active) return;
-      if (!grant?.token && calendarAuthorization.expiresAt > Date.now()) {
-        timeout = window.setTimeout(renew, Math.min(15000, calendarAuthorization.expiresAt - Date.now()));
+      if (next.unavailable) {
+        // Do not discard consent when a sleeping/offline browser or server misses a renewal.
+        timeout = window.setTimeout(renew, 60000);
         return;
       }
-      setCalendarAccess(current => current[reminderProfileKey] === calendarAuthorization ? ({ ...current, [reminderProfileKey]: grant?.token ? grant : null }) : current);
+      setCalendarAccess(current => current[reminderProfileKey] === calendarAuthorization
+        ? ({ ...current, [reminderProfileKey]: next.grant || null }) : current);
     }
     timeout = window.setTimeout(renew, Math.max(0, calendarAuthorization.expiresAt - Date.now() - 60000));
     return () => { active = false; window.clearTimeout(timeout); };

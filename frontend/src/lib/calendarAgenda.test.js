@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, getAgendaWindows, getAgendaOptions, calendarSpeechSettingKey, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "./calendarAgenda.js";
+import { advanceAgenda, calendarAgendaAvailable, fetchAgenda, fetchAgendaWithRenewal, renewCalendarConnection, getTodayPreviewWindows, getAgendaWindows, getAgendaOptions, calendarSpeechSettingKey, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "./calendarAgenda.js";
 
 test("the agenda is enabled only on development and local hosts", () => {
   assert.equal(calendarAgendaAvailable("dev.brushbeats.ca"), true);
@@ -272,4 +272,100 @@ test("an introduction is recorded only when local speech actually begins", () =>
   cancelled.stop();
   start();
   assert.equal(cancelled.headingsSpoken, 0);
+});
+
+test("a new agenda restores a saved connection after reload without asking for consent", async context => {
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push(String(url));
+    if (url === "/api/calendar/renew") {
+      assert.equal(JSON.parse(options.body).profile, "guest");
+      assert.equal(options.credentials, "same-origin");
+      return new Response(JSON.stringify({ token: "restored", expiresAt: Date.now() + 3600000, persistent: true }));
+    }
+    assert.equal(options.headers.Authorization, "Bearer restored");
+    return new Response(JSON.stringify({ items: [] }));
+  });
+  const windows = getTodayPreviewWindows();
+  const next = await fetchAgendaWithRenewal(windows, undefined, "guest", true);
+  assert.equal(next.authorization.token, "restored");
+  assert.equal(next.result.entries[0].empty, true);
+  assert.equal(requests.length, 2);
+});
+
+test("an API-rejected access token is silently renewed once", async context => {
+  let googleCalls = 0;
+  let renewCalls = 0;
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "/api/calendar/renew") {
+      renewCalls++;
+      return new Response(JSON.stringify({ token: "new", expiresAt: Date.now() + 3600000, persistent: true }));
+    }
+    if (++googleCalls === 1) {
+      assert.equal(options.headers.Authorization, "Bearer old");
+      return new Response(null, { status: 401 });
+    }
+    assert.equal(options.headers.Authorization, "Bearer new");
+    return new Response(JSON.stringify({ items: [] }));
+  });
+  const next = await fetchAgendaWithRenewal(getTodayPreviewWindows(), {
+    token: "old", persistent: true, expiresAt: Date.now() + 3600000
+  }, "guest", true);
+  assert.equal(next.authorization.token, "new");
+  assert.ok(next.result.entries);
+  assert.equal(renewCalls, 1);
+  assert.equal(googleCalls, 2);
+});
+
+test("temporary renewal errors do not prompt consent; the next routine retries", async context => {
+  let renewCalls = 0;
+  context.mock.method(globalThis, "fetch", async url => {
+    if (url === "/api/calendar/renew") {
+      if (++renewCalls === 1) return new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+      return new Response(JSON.stringify({ token: "recovered", expiresAt: Date.now() + 3600000, persistent: true }));
+    }
+    return new Response(JSON.stringify({ items: [] }));
+  });
+  const expired = { token: "old", persistent: true, expiresAt: Date.now() - 1000 };
+  assert.deepEqual(await fetchAgendaWithRenewal(getTodayPreviewWindows(), expired, "guest", true), { result: { unavailable: true } });
+  const next = await fetchAgendaWithRenewal(getTodayPreviewWindows(), expired, "guest", true);
+  assert.equal(next.authorization.token, "recovered");
+  assert.equal(renewCalls, 2);
+});
+
+test("explicit Google revocation or a forgotten connection requires reconnection", async context => {
+  let status = 401;
+  context.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({
+    error: status === 401 ? "reconnect" : "not_connected"
+  }), { status }));
+  for (const code of [401, 404]) {
+    status = code;
+    assert.deepEqual(await fetchAgendaWithRenewal(getTodayPreviewWindows(), null, "guest", true), {
+      result: { reconnect: true }, authorization: null
+    });
+  }
+});
+
+test("concurrent renewal is shared per profile and session-only mode does not restore a saved grant", async context => {
+  let calls = 0;
+  context.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return new Response(JSON.stringify({ token: "new", expiresAt: Date.now() + 3600000, persistent: true }));
+  });
+  const one = renewCalendarConnection("guest");
+  const two = renewCalendarConnection("guest");
+  assert.equal(one, two);
+  assert.equal((await one).grant.token, "new");
+  assert.equal(calls, 1);
+  assert.deepEqual(await fetchAgendaWithRenewal(getTodayPreviewWindows(), null, "guest", false), { result: { reconnect: true } });
+  assert.equal(calls, 1);
+});
+
+test("a near-expiry access token rejected during a temporary refresh outage does not prompt for consent", async context => {
+  context.mock.method(globalThis, "fetch", async url => url === "/api/calendar/renew"
+    ? new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })
+    : new Response(null, { status: 401 }));
+  assert.deepEqual(await fetchAgendaWithRenewal(getTodayPreviewWindows(), {
+    token: "old", persistent: true, expiresAt: Date.now() + 30000
+  }, "guest", true), { result: { unavailable: true } });
 });

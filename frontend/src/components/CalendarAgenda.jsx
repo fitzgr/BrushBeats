@@ -1,19 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CALENDAR_CLIENT_ID, connectCalendar, connectPersistentCalendar, calendarConnectionRequest, fetchAgenda, advanceAgenda, getTodayPreviewWindows, pruneElapsedAgenda, calendarAgendaHeading, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "../lib/calendarAgenda";
+import { CALENDAR_CLIENT_ID, connectCalendar, connectPersistentCalendar, calendarConnectionRequest, fetchAgendaWithRenewal, advanceAgenda, getTodayPreviewWindows, pruneElapsedAgenda, calendarAgendaHeading, getAgendaOptions, loadCalendarIdentity, selectCalendarVoice, localizeCalendarEntry, startAgendaEntryPlayback } from "../lib/calendarAgenda";
 
 function CalendarConnect({ onConnect, profile, storageEnabled }) {
   const [oauth, setOauth] = useState(null);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
-  const [persistentAvailable, setPersistentAvailable] = useState(false);
-  const [stayConnected, setStayConnected] = useState(false);
+  const [persistentAvailable, setPersistentAvailable] = useState(null);
+  const [stayConnected, setStayConnected] = useState(true);
+  const persistent = stayConnected && storageEnabled && persistentAvailable === true;
   useEffect(() => {
     let active = true;
     if (storageEnabled && window.location.hostname === "dev.brushbeats.ca") {
+      setPersistentAvailable(null);
       calendarConnectionRequest("status", profile).then(result => {
         if (active) setPersistentAvailable(result?.configured === true);
-      }).catch(() => {});
+      }).catch(() => { if (active) setPersistentAvailable(false); });
     }
     return () => { active = false; };
   }, [profile, storageEnabled]);
@@ -34,21 +36,22 @@ function CalendarConnect({ onConnect, profile, storageEnabled }) {
   return (
     <>
       {storageEnabled && <label>
-        <input type="checkbox" checked={stayConnected && persistentAvailable} disabled={!persistentAvailable || loading}
+        <input type="checkbox" checked={persistent} disabled={!persistentAvailable || loading}
           onChange={event => setStayConnected(event.target.checked)} /> Stay connected on this device
-        {!persistentAvailable && <small> Persistent sign-in is awaiting Dev server setup.</small>}
+        {persistentAvailable === null && <small> Checking whether persistent sign-in is available…</small>}
+        {persistentAvailable === false && <small> Persistent sign-in is unavailable right now. Session-only access is temporary.</small>}
       </label>}
-      <button type="button" className="action-btn secondary" disabled={!oauth || loading} onClick={async () => {
+      <button type="button" className="action-btn secondary" disabled={!oauth || loading || (storageEnabled && persistentAvailable === null)} onClick={async () => {
         setStatus("");
         setLoading(true);
         try {
-          onConnect(await (stayConnected && storageEnabled && persistentAvailable ? connectPersistentCalendar(oauth, profile) : connectCalendar(oauth)));
+          onConnect(await (persistent ? connectPersistentCalendar(oauth, profile) : connectCalendar(oauth)));
         } catch {
-          setStatus(stayConnected ? "Persistent Google connection did not complete. Try again; if needed, revoke the previous BrushBeats permission in your Google Account and reconnect, or use session-only access." : "Google Calendar connection did not complete. Try again to allow access.");
+          setStatus(persistent ? "Persistent Google connection did not complete. Try again; if needed, revoke the previous BrushBeats permission in your Google Account and reconnect, or use session-only access." : "Google Calendar connection did not complete. Try again to allow access.");
         } finally {
           setLoading(false);
         }
-      }}>Connect Google Calendar</button>
+      }}>{persistent ? "Connect Google Calendar" : "Connect Google Calendar for this session"}</button>
       {!CALENDAR_CLIENT_ID && <small>Google sign-in is awaiting DEV setup. You can preview the agenda with sample events.</small>}
       {status && <p role="status">{status}</p>}
     </>
@@ -70,9 +73,9 @@ export function CalendarAgendaSettings({ preferences, onChange, authorization, o
           <h3>How calendar privacy works</h3>
           <p><strong>Disconnecting affects BrushBeats only.</strong> You stay signed in to Google on your phone. Your events, calendar sync and other calendar apps keep working.</p>
           {!CALENDAR_CLIENT_ID && <p>Google sign-in is awaiting DEV setup. The sample agenda uses fictional events.</p>}
-          <p><strong>Session only (default).</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnecting clears the token in this tab and turns off agenda reminders for this profile in this browser. Google may still remember your permission.</p>
+          <p><strong>Session only.</strong> When you connect, your browser keeps a temporary access token in memory until you reload, close the page or the token expires. Disconnecting clears the token in this tab and turns off agenda reminders for this profile in this browser. Google may still remember your permission.</p>
           <p>Google grants read-only access to events on calendars you own. Your browser gets times and titles directly from your main Google Calendar. BrushBeats keeps them out of its servers, analytics and saved reminders. Spoken agendas use an on-device voice. Otherwise, events appear on screen.</p>
-          <p><strong>Optional: Stay connected on this device.</strong> If you opt in, BrushBeats stores an encrypted credential on its server that allows it to renew read access. Your agenda still goes directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
+          <p><strong>Stay connected on this device (recommended).</strong> If you leave this checked when you connect, BrushBeats stores an encrypted credential on its server that allows it to renew read access. Your agenda still goes directly to your browser. Google can expire or revoke access, so you may need to reconnect.</p>
           <ul>
             <li><strong>Forget BrushBeats on this device</strong> removes the saved connection for this profile.</li>
             <li><strong>Revoke Google permission</strong> in your Google Account to end BrushBeats authorization on all devices.</li>
@@ -153,7 +156,9 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage || i18n.language || "en";
   const [result, setResult] = useState(() => sample ? { entries: buildSampleEntries() } : null);
-  const needsConnection = !sample && !authorization;
+  const [retry, setRetry] = useState(0);
+  const restoredAgenda = useRef(null);
+  const publishRenewal = useEffectEvent(grant => onConnect(grant));
   const entries = result?.entries;
   const index = result?.index ?? 0;
   const entry = entries?.[index];
@@ -164,15 +169,25 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
   }
 
   useEffect(() => {
-    if (sample || needsConnection) return undefined;
+    if (sample) return undefined;
+    // Publishing the restored token should not restart the same agenda or replay its first event.
+    const restored = restoredAgenda.current;
+    restoredAgenda.current = null;
+    if (restored && restored.authorization === authorization && restored.windows === windows &&
+        restored.profile === profile && restored.storageEnabled === storageEnabled && restored.retry === retry) return undefined;
     const controller = new AbortController();
-    fetchAgenda(windows, authorization, controller.signal, new Date()).then(next => {
-      if (!controller.signal.aborted) setResult(pruneElapsedAgenda(next, new Date()));
+    fetchAgendaWithRenewal(windows, authorization, profile, storageEnabled, controller.signal).then(next => {
+      if (controller.signal.aborted) return;
+      setResult(pruneElapsedAgenda(next.result, new Date()));
+      if (next.authorization?.token && next.result.entries) {
+        restoredAgenda.current = { authorization: next.authorization, windows, profile, storageEnabled, retry };
+        publishRenewal(next.authorization);
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ unavailable: true });
     });
     return () => controller.abort();
-  }, [sample, authorization, needsConnection, windows]);
+  }, [sample, authorization, windows, profile, storageEnabled, retry]);
 
   const [voices, setVoices] = useState(() => window.speechSynthesis?.getVoices() || []);
   const voice = selectCalendarVoice(voices, language);
@@ -215,7 +230,7 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
             <p><strong>{eventLabel}</strong> · {index + 1} of {entries.length}</p>
             <p aria-live="polite" style={{ fontSize: "clamp(1.4rem, 5vw, 2rem)", overflowWrap: "anywhere" }}>{eventText}</p>
           </>
-        ) : needsConnection || result?.reconnect ? (
+        ) : result?.reconnect ? (
           <>
             <p>Connect Google Calendar to see your agenda.</p>
             <CalendarConnect profile={profile} storageEnabled={storageEnabled} onConnect={next => {
@@ -223,7 +238,12 @@ export function CalendarAgenda({ sample = false, windows, authorization, onConne
               onConnect(next);
             }} />
           </>
-        ) : <p role="status">{result?.unavailable ? "Calendar is unavailable. The agenda needs an internet connection." : "Loading your agenda…"}</p>}
+        ) : result?.unavailable ? (
+          <>
+            <p role="status">Calendar is temporarily unavailable. Try again when connected to the internet; no new Google permission is needed for a temporary outage.</p>
+            <button type="button" className="action-btn secondary" onClick={() => { setResult(null); setRetry(value => value + 1); }}>Try again</button>
+          </>
+        ) : <p role="status">Loading your agenda…</p>}
         <div style={{ display: "flex", gap: ".75rem", flexWrap: "wrap" }}>
           {entry && !entry.empty && (
             <>
