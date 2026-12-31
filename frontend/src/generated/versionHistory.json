@@ -1,5 +1,31 @@
 [
   {
+    "id": "commit-1cec849dd6535ade2d11ac648ceb5fcadef3cc35",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "1cec849dd6535ade2d11ac648ceb5fcadef3cc35",
+    "shortSha": "1cec849",
+    "timestamp": "2026-12-30T21:30:24-05:00",
+    "date": "2026-12-30",
+    "author": "Grant Fitz",
+    "subject": "Add pause and resume to after-routine reminders",
+    "body": "",
+    "tags": []
+  },
+  {
+    "id": "commit-bfb85176e34c7a981f66251f01df19a2f414892c",
+    "kind": "commit",
+    "source": "git-history",
+    "sha": "bfb85176e34c7a981f66251f01df19a2f414892c",
+    "shortSha": "bfb8517",
+    "timestamp": "2026-12-28T12:04:32-05:00",
+    "date": "2026-12-28",
+    "author": "Grant Fitz",
+    "subject": "Refresh development history for calendar persistence fix",
+    "body": "",
+    "tags": []
+  },
+  {
     "id": "commit-d1f546693a1d5346cbc0adf880bd01ad56cc08c9",
     "kind": "commit",
     "source": "git-history",
