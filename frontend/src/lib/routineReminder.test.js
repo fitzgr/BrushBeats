@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders, getRoutineReminderEntries, normalizeReminderDisplaySeconds, REMINDER_DISPLAY_MARKS, resolveEveningStart } from "./routineReminder.js";
+import { getRoutineReminderMessage, normalizeRoutineReminder, getRoutineReminderMessages, normalizeRoutineReminders, getRoutineReminderEntries, normalizeReminderDisplaySeconds, REMINDER_DISPLAY_MARKS, resolveEveningStart, startRoutineReminderPlayback } from "./routineReminder.js";
 
 const at = (hour, minute) => new Date(2026, 11, 3, hour, minute);
 const settings = { enabled: true, message: "  My reminder  " };
@@ -90,4 +90,100 @@ test("shared cutoff overrides legacy per-reminder times and keeps original order
   assert.equal(resolveEveningStart(undefined, [{ ...reminders[0], enabled: false }, reminders[1]]), "21:00");
   assert.equal(resolveEveningStart("19:15", reminders), "19:15");
   assert.equal(resolveEveningStart("invalid", []), "18:00");
+});
+
+function reminderPlaybackFixture({ speak = true, reminderCount = 3 } = {}) {
+  const pending = new Map();
+  const spoken = [];
+  let nextId = 0;
+  let advanced = 0;
+  let cancellations = 0;
+  const timers = {
+    setTimeout(fn, ms) { const id = ++nextId; pending.set(id, { fn, ms }); return id; },
+    clearTimeout(id) { pending.delete(id); }
+  };
+  const synthesis = {
+    getVoices: () => [],
+    speak(utterance) { spoken.push(utterance); },
+    cancel() { cancellations++; }
+  };
+  class Utterance { constructor(text) { this.text = text; } }
+  function start() {
+    return startRoutineReminderPlayback({
+      message: "Take medication", reminderCount, displaySeconds: 4,
+      speak, language: "en-CA", timers, synthesis, Utterance,
+      onAdvance: () => { advanced++; }
+    });
+  }
+  function runTimer(ms) {
+    const timer = [...pending].find(([, entry]) => entry.ms === ms);
+    assert.ok(timer);
+    pending.delete(timer[0]);
+    timer[1].fn();
+  }
+  return { start, pending, spoken, runTimer, get advanced() { return advanced; }, get cancellations() { return cancellations; } };
+}
+
+test("pause cancels active speech and watchdog; resume speaks the same reminder and advances after its delay", () => {
+  const fixture = reminderPlaybackFixture();
+  const pause = fixture.start();
+  assert.equal(fixture.spoken.length, 1);
+  const staleEnd = fixture.spoken[0].onend;
+  const staleWatchdog = [...fixture.pending.values()][0].fn;
+  pause();
+  assert.equal(fixture.cancellations, 1);
+  assert.equal(fixture.pending.size, 0);
+  assert.equal(fixture.spoken[0].onend, null);
+  staleEnd();
+  staleWatchdog();
+  assert.equal(fixture.pending.size, 0);
+  assert.equal(fixture.advanced, 0);
+  pause();
+  assert.equal(fixture.cancellations, 1);
+  const stop = fixture.start();
+  assert.equal(fixture.spoken[1].text, fixture.spoken[0].text);
+  fixture.spoken[1].onend();
+  fixture.runTimer(4000);
+  assert.equal(fixture.advanced, 1);
+  stop();
+  assert.equal(fixture.pending.size, 0);
+});
+
+test("pause during the inter-reminder delay cancels the advance and restarts the delay on resume", () => {
+  const fixture = reminderPlaybackFixture({ speak: false });
+  const pause = fixture.start();
+  const stale = [...fixture.pending.values()][0].fn;
+  pause();
+  assert.equal(fixture.pending.size, 0);
+  stale();
+  assert.equal(fixture.advanced, 0);
+  const stop = fixture.start();
+  fixture.runTimer(4000);
+  assert.equal(fixture.advanced, 1);
+  stop();
+});
+
+test("pausing after speech finishes cancels the repeat without cutting unrelated audio", () => {
+  const fixture = reminderPlaybackFixture({ reminderCount: 1 });
+  const pause = fixture.start();
+  fixture.spoken[0].onend();
+  const stale = [...fixture.pending.values()][0].fn;
+  pause();
+  assert.equal(fixture.cancellations, 0);
+  assert.equal(fixture.pending.size, 0);
+  stale();
+  assert.equal(fixture.advanced, 0);
+  const stop = fixture.start();
+  fixture.spoken[1].onend();
+  fixture.runTimer(4000);
+  assert.equal(fixture.advanced, 1);
+  stop();
+});
+
+test("a single visual reminder remains visible and doesn't auto-advance", () => {
+  const fixture = reminderPlaybackFixture({ speak: false, reminderCount: 1 });
+  const stop = fixture.start();
+  assert.equal(fixture.pending.size, 0);
+  assert.equal(fixture.advanced, 0);
+  stop();
 });

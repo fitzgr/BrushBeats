@@ -84,3 +84,66 @@ export function getRoutineReminderEntries(settings, activity, completedAt, eveni
 export function getRoutineReminderMessages(settings, activity, completedAt, eveningStart, morningStart) {
   return getRoutineReminderEntries(settings, activity, completedAt, eveningStart, morningStart).map(({ message }) => message);
 }
+
+/** Start one reminder's speech/automatic display cycle. Disposing it stops
+ * both the pending timer and the utterance, without advancing the reminder. */
+export function startRoutineReminderPlayback({ message, reminderCount, displaySeconds, speak, language = "en", synthesis, Utterance, timers = globalThis, onAdvance }) {
+  let disposed = false;
+  let speechFinished = !speak || !synthesis || !Utterance;
+  let timeout = null;
+  let advanced = false;
+  let utterance = null;
+  let watchdog = null;
+  const scheduleAdvance = (repeatSingle = false) => {
+    if (disposed || timeout !== null) return;
+    speechFinished = true;
+    if (watchdog !== null) timers.clearTimeout(watchdog);
+    if (!repeatSingle && reminderCount < 2) return;
+    timeout = timers.setTimeout(() => {
+      if (disposed || advanced) return;
+      advanced = true;
+      onAdvance();
+    }, displaySeconds * 1000);
+  };
+  const finishSpeech = () => scheduleAdvance(true);
+  const visualFallback = () => scheduleAdvance(false);
+  if (speechFinished) {
+    visualFallback();
+  } else {
+    try {
+      utterance = new Utterance(message);
+      utterance.lang = language;
+      const normalized = language.toLowerCase().replaceAll("_", "-");
+      const primaryLanguage = normalized.split("-")[0];
+      const voices = synthesis.getVoices().filter(voice => voice.lang.toLowerCase().split("-")[0] === primaryLanguage);
+      const exact = voice => voice.lang.toLowerCase() === normalized;
+      const chosenVoice = voices.find(voice => voice.localService && exact(voice))
+        || voices.find(voice => voice.localService)
+        || voices.find(exact)
+        || voices[0];
+      if (chosenVoice) utterance.voice = chosenVoice;
+      utterance.onend = finishSpeech;
+      utterance.onerror = visualFallback;
+      // Recover if the browser never reports speech completion.
+      watchdog = timers.setTimeout(() => {
+        if (disposed) return;
+        utterance.onend = null;
+        utterance.onerror = null;
+        synthesis.cancel();
+        visualFallback();
+      }, 60000);
+      synthesis.speak(utterance);
+    } catch { visualFallback(); }
+  }
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    if (timeout !== null) timers.clearTimeout(timeout);
+    if (watchdog !== null) timers.clearTimeout(watchdog);
+    if (utterance) {
+      utterance.onend = null;
+      utterance.onerror = null;
+      try { if (!speechFinished) synthesis.cancel(); } catch { /* browser speech unavailable */ }
+    }
+  };
+}

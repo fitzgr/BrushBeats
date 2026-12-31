@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import BPMCalculator from "./components/BPMCalculator";
 import { CalendarAgenda, CalendarAgendaSettings } from "./components/CalendarAgenda";
 import { CALENDAR_CLIENT_ID, calendarAgendaAvailable, getAgendaWindows, calendarSpeechSettingKey, calendarConnectionRequest, renewCalendarConnection } from "./lib/calendarAgenda";
-import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, normalizeMorningStart, resolveEveningStart } from "./lib/routineReminder";
+import { getRoutineReminderEntries, normalizeRoutineReminders, normalizeReminderDisplaySeconds, normalizeEveningStart, normalizeMorningStart, resolveEveningStart, startRoutineReminderPlayback } from "./lib/routineReminder";
 import { trackRoutineReminderEvent } from "./lib/routineReminderAnalytics";
 import { normalizeWorkflowPreferences, updateWorkflowPreference } from "./lib/workflowPreferences";
 import { BRUSH_START_SEQUENCE, nextRotatingStart } from "./lib/rotatingStart";
@@ -563,6 +563,8 @@ function App() {
   const [completedReminder, setCompletedReminder] = useState(null);
   const [reminderDismissed, setReminderDismissed] = useState(false);
   const [reminderIndex, setReminderIndex] = useState(0);
+  const [reminderPaused, setReminderPaused] = useState(false);
+  const stopReminderPlayback = useRef(null);
   const reminderSwipeStart = useRef(null);
   const [completedReminderIndices, setCompletedReminderIndices] = useState(() => new Set());
   const trackedReminderSlots = useRef({ completion: null, slots: new Set() });
@@ -2204,6 +2206,7 @@ function App() {
     }
     setReminderDismissed(false);
     setReminderIndex(0);
+    setReminderPaused(false);
     setCompletedReminderIndices(new Set());
     setReminderReady(false);
     setCompletedReminder({
@@ -2816,69 +2819,25 @@ function App() {
   const activeReminderMessage = activeReminder?.message ?? "";
   const reminderSpeechLanguage = i18n.language || i18n.resolvedLanguage || "en";
   useEffect(() => {
-    if (!reminderShowing || !activeReminderMessage) return undefined;
-    let disposed = false;
-    let speechFinished = !reminderSpeechEnabled || !reminderSpeechSupported;
-    let timeout = null;
-    let advanced = false;
-    let utterance = null;
-    let watchdog = null;
-    const scheduleAdvance = (repeatSingle = false) => {
-      if (disposed || timeout !== null) return;
-      speechFinished = true;
-      if (watchdog !== null) window.clearTimeout(watchdog);
-      if (!repeatSingle && completionReminders.length < 2) return;
-      timeout = window.setTimeout(() => {
-        if (disposed || advanced) return;
-        advanced = true;
-        // Keep the counter increasing: modulo is used when selecting the
-        // visible reminder, so even one outstanding reminder can speak again.
-        setReminderIndex(i => i + 1);
-      }, reminderDisplaySeconds * 1000);
-    };
-    const finishSpeech = () => scheduleAdvance(true);
-    const visualFallback = () => scheduleAdvance(false);
-    if (speechFinished) {
-      visualFallback();
-    } else {
-      try {
-        const synthesis = window.speechSynthesis;
-        utterance = new window.SpeechSynthesisUtterance(activeReminderMessage);
-        utterance.lang = reminderSpeechLanguage;
-        const language = reminderSpeechLanguage.toLowerCase().replaceAll("_", "-");
-        const primaryLanguage = language.split("-")[0];
-        const voices = synthesis.getVoices().filter(voice => voice.lang.toLowerCase().split("-")[0] === primaryLanguage);
-        const exact = voice => voice.lang.toLowerCase() === language;
-        const chosenVoice = voices.find(voice => voice.localService && exact(voice))
-          || voices.find(voice => voice.localService)
-          || voices.find(exact)
-          || voices[0];
-        if (chosenVoice) utterance.voice = chosenVoice;
-        utterance.onend = finishSpeech;
-        utterance.onerror = visualFallback;
-        // Keep the visual reminder usable even if the browser never reports speech completion.
-        watchdog = window.setTimeout(() => {
-          if (disposed) return;
-          // Detach callbacks before cancelling a stalled utterance.
-          utterance.onend = null;
-          utterance.onerror = null;
-          synthesis.cancel();
-          visualFallback();
-        }, 60000);
-        synthesis.speak(utterance);
-      } catch { visualFallback(); }
-    }
+    if (!reminderShowing || !activeReminderMessage || reminderPaused) return undefined;
+    const stop = startRoutineReminderPlayback({
+      message: activeReminderMessage,
+      reminderCount: completionReminders.length,
+      displaySeconds: reminderDisplaySeconds,
+      speak: reminderSpeechEnabled && reminderSpeechSupported,
+      language: reminderSpeechLanguage,
+      synthesis: window.speechSynthesis,
+      Utterance: window.SpeechSynthesisUtterance,
+      timers: window,
+      // Keep the index increasing so a single outstanding reminder can repeat.
+      onAdvance: () => setReminderIndex(i => i + 1)
+    });
+    stopReminderPlayback.current = stop;
     return () => {
-      disposed = true;
-      if (timeout !== null) window.clearTimeout(timeout);
-      if (watchdog !== null) window.clearTimeout(watchdog);
-      if (utterance) {
-        utterance.onend = null;
-        utterance.onerror = null;
-        try { if (!speechFinished) window.speechSynthesis.cancel(); } catch { /* browser speech unavailable */ }
-      }
+      if (stopReminderPlayback.current === stop) stopReminderPlayback.current = null;
+      stop();
     };
-  }, [reminderShowing, reminderIndex, activeReminderNumber, activeReminderMessage, completionReminders.length, reminderDisplaySeconds, reminderSpeechEnabled, reminderSpeechSupported, reminderSpeechLanguage, completedReminder]);
+  }, [reminderShowing, reminderPaused, reminderIndex, activeReminderNumber, activeReminderMessage, completionReminders.length, reminderDisplaySeconds, reminderSpeechEnabled, reminderSpeechSupported, reminderSpeechLanguage, completedReminder]);
   useEffect(() => {
     if (!activeReminderNumber || !completedReminder || completedReminder.preview) return;
     if (trackedReminderSlots.current.completion !== completedReminder) {
@@ -2923,6 +2882,14 @@ function App() {
     // When the final reminder is completed, the overlay closes automatically.
     setReminderIndex(index >= completionReminders.length - 1 ? 0 : index);
   }
+  function toggleReminderPaused() {
+    if (!reminderPaused) {
+      // Stop speech and pending advancement immediately, even before React renders.
+      stopReminderPlayback.current?.();
+      stopReminderPlayback.current = null;
+    }
+    setReminderPaused(value => !value);
+  }
   function dismissReminders() {
     setReminderDismissed(true);
     setReminderReady(false);
@@ -2953,6 +2920,7 @@ function App() {
           </div>
           <div style={{display:"flex",justifyContent:"center",gap:".75rem",flexWrap:"wrap"}}>
             <button type="button" className="action-btn" onClick={markCurrentReminderComplete}>Mark Complete</button>
+            <button type="button" className="action-btn secondary" onClick={toggleReminderPaused}>{reminderPaused ? t("brushing.resume", { defaultValue: "Resume" }) : t("brushing.pause", { defaultValue: "Pause" })}</button>
             <button type="button" className="action-btn secondary" onClick={dismissReminders}>Done</button>
             <button type="button" className="action-btn secondary" onClick={() => {dismissReminders();openRoutineReminderSettings();}}>{t("settings.routineReminder.edit", {defaultValue:"Edit reminders"})}</button>
           </div>
